@@ -16,7 +16,7 @@ export interface ResolvedMembership {
 }
 
 export abstract class MembershipResolver {
-  abstract resolve(
+  abstract resolveMembership(
     tenantId: string,
     userId: string,
   ): Promise<ResolvedMembership | null>;
@@ -43,11 +43,11 @@ export class PrismaMembershipResolver extends MembershipResolver {
     super();
   }
 
-  async resolve(
+  async resolveMembership(
     tenantId: string,
     userId: string,
   ): Promise<ResolvedMembership | null> {
-    const rows = await this.prisma.$queryRaw<ResolvedRow[]>`
+    const membershipRows = await this.prisma.$queryRaw<ResolvedRow[]>`
       SELECT m.id AS membership_id,
              m.status::text AS membership_status,
              u.status::text AS user_status,
@@ -66,14 +66,14 @@ export class PrismaMembershipResolver extends MembershipResolver {
       LEFT JOIN permissions p ON p.id = rp.permission_id
       WHERE m.tenant_id = ${tenantId}::uuid AND m.user_id = ${userId}::uuid
       GROUP BY m.id, u.status, t.status`;
-    const row = rows[0];
-    if (!row) return null;
+    const membershipRow = membershipRows[0];
+    if (!membershipRow) return null;
     return {
-      membershipId: row.membership_id,
-      membershipStatus: row.membership_status,
-      userStatus: row.user_status,
-      tenantStatus: row.tenant_status,
-      permissions: row.permissions,
+      membershipId: membershipRow.membership_id,
+      membershipStatus: membershipRow.membership_status,
+      userStatus: membershipRow.user_status,
+      tenantStatus: membershipRow.tenant_status,
+      permissions: membershipRow.permissions,
     };
   }
 }

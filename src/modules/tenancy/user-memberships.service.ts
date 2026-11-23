@@ -31,8 +31,8 @@ export interface UserMembership {
 export class UserMembershipsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(userId: string): Promise<UserMembership[]> {
-    const rows = await this.prisma.tenantMembership.findMany({
+  async listUserMemberships(userId: string): Promise<UserMembership[]> {
+    const membershipRows = await this.prisma.tenantMembership.findMany({
       where: { userId, status: { not: 'removed' } },
       select: {
         status: true,
@@ -41,14 +41,14 @@ export class UserMembershipsService {
       },
       orderBy: [{ tenant: { name: 'asc' } }, { id: 'asc' }],
     });
-    return rows.map((row) => ({
-      tenantId: row.tenant.id,
-      tenantName: row.tenant.name,
-      tenantStatus: row.tenant.status,
-      membershipStatus: row.status,
-      roles: row.roles
+    return membershipRows.map((membershipRow) => ({
+      tenantId: membershipRow.tenant.id,
+      tenantName: membershipRow.tenant.name,
+      tenantStatus: membershipRow.tenant.status,
+      membershipStatus: membershipRow.status,
+      roles: membershipRow.roles
         .map(({ role }) => ({ key: role.key, name: role.name }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
+        .sort((roleA, roleB) => roleA.name.localeCompare(roleB.name)),
     }));
   }
 }

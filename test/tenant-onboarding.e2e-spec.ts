@@ -224,7 +224,9 @@ describe('Tenant onboarding and lifecycle (real PostgreSQL)', () => {
     });
 
     it('a failure at the last step rolls back everything', async () => {
-      vi.spyOn(audit, 'record').mockRejectedValueOnce(new Error('boom'));
+      vi.spyOn(audit, 'recordAuditEntry').mockRejectedValueOnce(
+        new Error('boom'),
+      );
       await expect(
         onboarding.onboard(input(), { userId: null }),
       ).rejects.toThrow('boom');

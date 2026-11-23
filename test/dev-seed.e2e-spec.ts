@@ -77,16 +77,30 @@ describe('development seed (real PostgreSQL)', () => {
       .expect(403);
   });
 
+  it('also creates a platform admin who reaches /admin but no clinic', async () => {
+    await seedDev(app);
+    const res = await login(DEV_SEED.platformAdminEmail).expect(200);
+    const auth = {
+      Authorization: `Bearer ${res.body.data.accessToken as string}`,
+    };
+    expect(res.body.data.memberships).toEqual([]);
+    await request(app.getHttpServer())
+      .get('/api/v1/admin/tenants')
+      .set(auth)
+      .expect(200);
+  });
+
   it('is idempotent: running again creates nothing new and the logins still work', async () => {
     const first = await seedDev(app);
     const second = await seedDev(app);
     expect(second.created).toBe(false);
     expect(second.tenantId).toBe(first.tenantId);
     expect(await owner.tenant.count()).toBe(1);
-    expect(await owner.user.count()).toBe(2);
+    expect(await owner.user.count()).toBe(3);
     expect(await owner.branch.count()).toBe(2);
     await login(DEV_SEED.ownerEmail).expect(200);
     await login(DEV_SEED.receptionistEmail).expect(200);
+    await login(DEV_SEED.platformAdminEmail).expect(200);
   });
 
   it('leaves no usable setup link behind (the owner is already active)', async () => {

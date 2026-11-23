@@ -60,8 +60,8 @@ Phase 2 ships **no login**. Authentication (passwords, JWT, sessions) is Phase 3
 | `invitations` table and acceptance flow | 3 (see §15 D2) |
 | Member listing, role assignment, suspension/removal APIs, last-owner enforcement on changes | 4 |
 | Platform-admin HTTP endpoints (`/api/v1/admin/*`), `@PlatformAdmin()` | 4 |
-| Custom-role editing API | Future |
-| PostgreSQL RLS | Phase 7 spike (design stays RLS-ready) |
+| Custom-role editing API | `TODO-LATER L-04` |
+| PostgreSQL RLS | `TODO-LATER L-13`: Phase 7 spike (design stays RLS-ready) |
 | Rate limiting | 3 |
 
 **No new npm dependencies and no new environment variables** are needed in Phase 2. Docker and Compose are unchanged; new migrations run through the existing `docker compose run --rm migrate`.
@@ -261,7 +261,7 @@ All are tenant-scoped (default category), use the tenant client, and return expl
 | `GET /api/v1/branches/:branchId` | `branches.read` | UUID param validation; other tenant's id → `404`. |
 | `PATCH /api/v1/branches/:branchId` | `branches.manage` | Includes `isActive` (deactivate instead of delete). Audited. |
 
-No `DELETE /branches` (master plan §6.5: deactivate when referenced; hard delete deferred until something can reference branches). Swagger documents every endpoint, DTO and error response. All return `401` in a running app until Phase 3 (§5).
+No `DELETE /branches` (master plan §6.5: deactivate when referenced; hard delete deferred until something can reference branches, `TODO-LATER L-10`). Swagger documents every endpoint, DTO and error response. All return `401` in a running app until Phase 3 (§5).
 
 ---
 
@@ -432,6 +432,6 @@ Run on 2026-11-18 against PostgreSQL with the real schema (temporary spec, delet
 | Users created by onboarding | `pending` | `pending`, and `TenantGuard` also denies `pending` users | Consistent with "user must be active"; Phase 3 activates users when they set credentials |
 | Strictness flags | D6 | `noImplicitOverride` and `noUncheckedIndexedAccess` enabled (ADR-0002 amended) | As approved |
 | Tests added | §11 | Also `src/**/*.spec.ts` unit tests for guards, context and audit; self-tests for the Prisma-access and route-registry checks | Those checks must be able to fail |
-| Cross-tenant 404 logging | "Cross-tenant attempts are logged as a security event" (§6.2, master plan §8 item 5) | Only `TenantGuard` membership denials are logged; cross-tenant record 404s are not | No domain code distinguishes "not found" from "other tenant" (the scoped client makes them identical); logging would need a lookup that defeats the design. Revisit in Phase 7 |
+| Cross-tenant 404 logging | "Cross-tenant attempts are logged as a security event" (§6.2, master plan §8 item 5) | Only `TenantGuard` membership denials are logged; cross-tenant record 404s are not (`TODO-LATER L-14`) | No domain code distinguishes "not found" from "other tenant" (the scoped client makes them identical); logging would need a lookup that defeats the design. Revisit in Phase 7 |
 
 **Verification at completion:** `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (unit + architecture) and `npm run test:e2e` (real PostgreSQL) all green; the migration applied to a freshly created database with `prisma migrate deploy` and `prisma migrate diff` reported no drift; `docker build` of the runtime image succeeded. **Not run:** `docker compose run --rm migrate`, the GitHub Actions pipeline, and `npm run db:test:reset` (Prisma requires explicit user consent for the destructive reset).

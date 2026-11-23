@@ -1,14 +1,17 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Param,
   Post,
+  Query,
 } from '@nestjs/common';
 import {
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -23,9 +26,12 @@ import {
   CreateInvitationDto,
   InvitationEnvelope,
   InvitationIdParams,
+  InvitationListEnvelope,
+  ListInvitationsQuery,
+  toInvitationListItem,
   toInvitationResponse,
 } from './dto/invitation.dto.js';
-import { InvitationsService } from './invitations.service.js';
+import { InvitationsService } from './invitations/invitations.service.js';
 
 @ApiTags('invitations')
 @ApiUnauthorizedResponse({ description: 'UNAUTHENTICATED' })
@@ -39,6 +45,21 @@ export class InvitationsController {
     private readonly invitations: InvitationsService,
     private readonly clock: Clock,
   ) {}
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.MEMBERS_READ)
+  @ApiOkResponse({ type: InvitationListEnvelope })
+  async list(@Query() query: ListInvitationsQuery) {
+    const now = this.clock.now();
+    const { invitationRows, meta } =
+      await this.invitations.listInvitations(query);
+    return {
+      data: invitationRows.map((invitationRow) =>
+        toInvitationListItem(invitationRow, now),
+      ),
+      meta,
+    };
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -55,8 +76,8 @@ export class InvitationsController {
     description: 'ROLE_NOT_ASSIGNABLE (owner).',
   })
   async create(@Body() dto: CreateInvitationDto) {
-    const row = await this.invitations.create(dto);
-    return { data: toInvitationResponse(row, this.clock.now()) };
+    const createdInvitation = await this.invitations.createInvitation(dto);
+    return { data: toInvitationResponse(createdInvitation, this.clock.now()) };
   }
 
   @Post(':invitationId/resend')
@@ -70,7 +91,25 @@ export class InvitationsController {
     description: 'CONFLICT: already accepted or revoked.',
   })
   async resend(@Param() params: InvitationIdParams) {
-    const row = await this.invitations.resend(params.invitationId);
-    return { data: toInvitationResponse(row, this.clock.now()) };
+    const resentInvitation = await this.invitations.resendInvitation(
+      params.invitationId,
+    );
+    return { data: toInvitationResponse(resentInvitation, this.clock.now()) };
+  }
+
+  @Post(':invitationId/revoke')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions(PERMISSIONS.MEMBERS_INVITE)
+  @ApiNoContentResponse({
+    description: 'Revoked: the emailed link no longer works.',
+  })
+  @ApiNotFoundResponse({
+    description: "NOT_FOUND (also for another clinic's invitation).",
+  })
+  @ApiConflictResponse({
+    description: 'CONFLICT: already accepted or revoked.',
+  })
+  async revoke(@Param() params: InvitationIdParams): Promise<void> {
+    await this.invitations.revokeInvitation(params.invitationId);
   }
 }

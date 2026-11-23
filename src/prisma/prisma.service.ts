@@ -60,11 +60,11 @@ export class PrismaService
    * Refuses to start in production; warns elsewhere.
    */
   private async assertLeastPrivilege() {
-    const rows = await this.$queryRaw<
+    const roleRows = await this.$queryRaw<
       { rolsuper: boolean; rolbypassrls: boolean }[]
     >`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`;
-    const role = rows[0];
-    if (!role || role.rolsuper || role.rolbypassrls) {
+    const runtimeRole = roleRows[0];
+    if (!runtimeRole || runtimeRole.rolsuper || runtimeRole.rolbypassrls) {
       const message =
         'Database role is a superuser or bypasses row-level security; use the least-privilege runtime role.';
       if (this.app.env === 'production') throw new Error(message);

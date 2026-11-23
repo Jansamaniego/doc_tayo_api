@@ -51,7 +51,7 @@ Reasoning:
 Trade-offs / consequences:
 - `prisma.config.ts` moves from the Prisma 8 `definePrismaConfig`/`skills` shape to the Prisma 7 `defineConfig` shape (§3.1).
 - The `postinstall: prisma skills sync` script is removed (Prisma 8-only command).
-- Prisma 8 migration is deferred until it is GA with a matching client; an ADR records this (ADR-0001).
+- Prisma 8 migration is deferred until it is GA with a matching client; an ADR records this (ADR-0001). `TODO-LATER L-24`.
 
 Remaining uncertainty (resolved by a spike in M2, before anything depends on it):
 - Whether `prisma generate` / `migrate` succeed with a schema containing **no models**. Fallback: a documented migration-free state, or a single non-domain placeholder is **not** acceptable (no throwaway tables); instead defer the first `generate` check to Phase 2 and have M2 verify with `datasource` + `generator` only.

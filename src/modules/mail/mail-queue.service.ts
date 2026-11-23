@@ -5,6 +5,10 @@ import { Outbox } from '@nestjs/outbox';
 export interface MailPayloads {
   password_reset: { to: string; token: string };
   password_changed: { to: string };
+  /** Sent to the NEW address: the link proves the user controls it. */
+  email_change: { to: string; token: string };
+  /** Sent to the OLD address once the change is done. */
+  email_changed: { to: string };
   account_setup: {
     to: string;
     token: string;

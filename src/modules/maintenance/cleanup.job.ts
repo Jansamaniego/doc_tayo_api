@@ -12,7 +12,7 @@ export class CleanupJob {
   @Cron('0 3 * * *', { name: 'auth-cleanup', timeZone: 'Asia/Manila' })
   async run(): Promise<void> {
     try {
-      await this.cleanup.run();
+      await this.cleanup.deleteExpiredRecords();
     } catch (error) {
       // Never crash the process for housekeeping; the next night retries.
       this.logger.error(

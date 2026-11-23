@@ -9,6 +9,8 @@ export const PERMISSIONS = {
   BRANCHES_READ: 'branches.read',
   BRANCHES_MANAGE: 'branches.manage',
   MEMBERS_INVITE: 'members.invite',
+  MEMBERS_READ: 'members.read',
+  MEMBERS_MANAGE: 'members.manage',
 } as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -22,6 +24,8 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, string> = {
   'branches.read': 'View branches',
   'branches.manage': 'Create and edit branches',
   'members.invite': 'Invite staff to the clinic',
+  'members.read': 'View staff, invitations and roles',
+  'members.manage': 'Change staff roles and suspend or remove staff',
 };
 
 export interface RoleTemplate {

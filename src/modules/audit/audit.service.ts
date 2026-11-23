@@ -80,7 +80,7 @@ export class AuditService {
       entityId?: string;
     },
   ): Promise<void> {
-    return this.record(db, {
+    return this.recordAuditEntry(db, {
       action,
       entityType,
       entityId,
@@ -90,7 +90,7 @@ export class AuditService {
     });
   }
 
-  async record(db: AuditWriter, entry: AuditEntry): Promise<void> {
+  async recordAuditEntry(db: AuditWriter, entry: AuditEntry): Promise<void> {
     const requestId = this.context.requestId;
     const ip = this.context.ip;
     await db.auditLog.create({

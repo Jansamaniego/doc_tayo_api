@@ -37,23 +37,23 @@ export class CleanupService {
     private readonly inbox: OutboxInbox,
   ) {}
 
-  async run(): Promise<CleanupResult> {
+  async deleteExpiredRecords(): Promise<CleanupResult> {
     const now = this.clock.now();
-    const before = (days: number) => new Date(now.getTime() - days * DAY_MS);
-    const sessionCutoff = before(SESSION_RETENTION_DAYS);
+    const daysAgo = (days: number) => new Date(now.getTime() - days * DAY_MS);
+    const sessionCutoff = daysAgo(SESSION_RETENTION_DAYS);
 
     const userTokens = await this.prisma.userToken.deleteMany({
       where: {
         OR: [
           { expiresAt: { lt: now } },
-          { usedAt: { lt: before(USED_TOKEN_RETENTION_DAYS) } },
+          { usedAt: { lt: daysAgo(USED_TOKEN_RETENTION_DAYS) } },
         ],
       },
     });
 
     const { sessions, refreshTokens } = await this.prisma.$transaction(
       async (tx) => {
-        const old = await tx.session.findMany({
+        const expiredSessions = await tx.session.findMany({
           where: {
             OR: [
               { revokedAt: { lt: sessionCutoff } },
@@ -63,14 +63,17 @@ export class CleanupService {
           },
           select: { id: true },
         });
-        const sessionIds = old.map((s) => s.id);
-        const tokens = await tx.refreshToken.deleteMany({
+        const sessionIds = expiredSessions.map((session) => session.id);
+        const deletedRefreshTokens = await tx.refreshToken.deleteMany({
           where: { sessionId: { in: sessionIds } },
         });
-        const removed = await tx.session.deleteMany({
+        const deletedSessions = await tx.session.deleteMany({
           where: { id: { in: sessionIds } },
         });
-        return { sessions: removed.count, refreshTokens: tokens.count };
+        return {
+          sessions: deletedSessions.count,
+          refreshTokens: deletedRefreshTokens.count,
+        };
       },
     );
 
@@ -79,7 +82,7 @@ export class CleanupService {
     });
     const inbox = await this.inbox.prune(INBOX_RETENTION);
 
-    const result = {
+    const cleanupResult = {
       userTokens: userTokens.count,
       sessions,
       refreshTokens,
@@ -87,7 +90,7 @@ export class CleanupService {
       inbox,
     };
     // Counts only: nothing here is personal data.
-    this.logger.log({ message: 'cleanup finished', ...result });
-    return result;
+    this.logger.log({ message: 'cleanup finished', ...cleanupResult });
+    return cleanupResult;
   }
 }

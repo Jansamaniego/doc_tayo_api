@@ -72,7 +72,7 @@ export class TenantLifecycleService {
         });
         throw new DomainError(exists ? 'CONFLICT' : 'NOT_FOUND');
       }
-      await this.audit.record(tx, {
+      await this.audit.recordAuditEntry(tx, {
         action,
         entityType: 'tenant',
         entityId: tenantId,

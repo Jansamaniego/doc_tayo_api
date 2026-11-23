@@ -17,6 +17,8 @@ import { MailQueue } from './mail-queue.service.js';
 import {
   AccountSetupMail,
   ClinicOwnerMail,
+  EmailChangedMail,
+  EmailChangeMail,
   InvitationMail,
   PasswordChangedMail,
   PasswordResetMail,
@@ -77,6 +79,8 @@ function buildTransport(mail: ConfigType<typeof mailConfig>): MailTransport {
     AccountSetupMail,
     ClinicOwnerMail,
     InvitationMail,
+    EmailChangeMail,
+    EmailChangedMail,
     MailOutboxHandler,
   ],
   exports: [MailQueue],

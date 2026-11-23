@@ -22,6 +22,7 @@ try {
     `  Clinic:        ${DEV_SEED.clinicName}`,
     `  Owner:         ${DEV_SEED.ownerEmail}`,
     `  Receptionist:  ${DEV_SEED.receptionistEmail}  (read-only role)`,
+    `  Platform admin: ${DEV_SEED.platformAdminEmail}  (/admin only, no clinic)`,
     `  Password:      ${DEV_SEED.password}`,
     '',
     'These accounts exist only on the database you just seeded.',

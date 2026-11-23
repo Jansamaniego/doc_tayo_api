@@ -19,31 +19,34 @@ export class BranchesService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(query: ListBranchesQuery) {
-    const where =
+  async listBranches(query: ListBranchesQuery) {
+    const branchFilter =
       query.isActive === undefined ? {} : { isActive: query.isActive };
-    const [rows, totalItems] = await Promise.all([
+    const [branchRows, totalItems] = await Promise.all([
       this.db.branch.findMany({
-        where,
+        where: branchFilter,
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
       }),
-      this.db.branch.count({ where }),
+      this.db.branch.count({ where: branchFilter }),
     ]);
-    return { rows, meta: pageMeta(query.page, query.pageSize, totalItems) };
+    return {
+      branchRows,
+      meta: pageMeta(query.page, query.pageSize, totalItems),
+    };
   }
 
-  async get(id: string) {
-    const row = await this.db.branch.findUnique({ where: { id } });
-    if (!row) throw new DomainError('NOT_FOUND');
-    return row;
+  async getBranch(id: string) {
+    const branchRow = await this.db.branch.findUnique({ where: { id } });
+    if (!branchRow) throw new DomainError('NOT_FOUND');
+    return branchRow;
   }
 
-  create(dto: CreateBranchDto) {
+  createBranch(dto: CreateBranchDto) {
     const tenantId = this.context.requireTenant();
     return this.db.$transaction(async (tx) => {
-      const row = await tx.branch.create({
+      const createdBranch = await tx.branch.create({
         data: {
           tenantId,
           name: dto.name,
@@ -56,18 +59,18 @@ export class BranchesService {
           ...(dto.isActive !== undefined && { isActive: dto.isActive }),
         },
       });
-      await this.audit.record(tx, {
+      await this.audit.recordAuditEntry(tx, {
         action: 'branch.created',
         entityType: 'branch',
-        entityId: row.id,
+        entityId: createdBranch.id,
         changedFields: Object.keys(dto).sort(),
       });
-      return row;
+      return createdBranch;
     });
   }
 
-  update(id: string, dto: UpdateBranchDto) {
-    const patch = {
+  updateBranch(id: string, dto: UpdateBranchDto) {
+    const branchPatch = {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.addressLine !== undefined && { addressLine: dto.addressLine }),
       ...(dto.city !== undefined && { city: dto.city }),
@@ -76,18 +79,21 @@ export class BranchesService {
       ...(dto.isActive !== undefined && { isActive: dto.isActive }),
     };
     return this.db.$transaction(async (tx) => {
-      const current = await tx.branch.findUnique({ where: { id } });
-      if (!current) throw new DomainError('NOT_FOUND');
-      const changed = changedFieldNames(current, patch);
-      if (changed.length === 0) return current;
-      const updated = await tx.branch.update({ where: { id }, data: patch });
-      await this.audit.record(tx, {
+      const currentBranch = await tx.branch.findUnique({ where: { id } });
+      if (!currentBranch) throw new DomainError('NOT_FOUND');
+      const changedFields = changedFieldNames(currentBranch, branchPatch);
+      if (changedFields.length === 0) return currentBranch;
+      const updatedBranch = await tx.branch.update({
+        where: { id },
+        data: branchPatch,
+      });
+      await this.audit.recordAuditEntry(tx, {
         action: 'branch.updated',
         entityType: 'branch',
         entityId: id,
-        changedFields: changed,
+        changedFields,
       });
-      return updated;
+      return updatedBranch;
     });
   }
 }

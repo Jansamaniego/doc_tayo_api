@@ -45,8 +45,8 @@ export class BranchesController {
   @RequirePermissions(PERMISSIONS.BRANCHES_READ)
   @ApiOkResponse({ type: BranchListEnvelope })
   async list(@Query() query: ListBranchesQuery) {
-    const { rows, meta } = await this.branches.list(query);
-    return { data: rows.map(toBranchResponse), meta };
+    const { branchRows, meta } = await this.branches.listBranches(query);
+    return { data: branchRows.map(toBranchResponse), meta };
   }
 
   @Post()
@@ -57,7 +57,7 @@ export class BranchesController {
     description: 'CONFLICT_UNIQUE: the name is taken in this clinic.',
   })
   async create(@Body() dto: CreateBranchDto) {
-    return { data: toBranchResponse(await this.branches.create(dto)) };
+    return { data: toBranchResponse(await this.branches.createBranch(dto)) };
   }
 
   @Get(':branchId')
@@ -67,7 +67,9 @@ export class BranchesController {
     description: "NOT_FOUND (also for another clinic's branch).",
   })
   async get(@Param() params: BranchIdParams) {
-    return { data: toBranchResponse(await this.branches.get(params.branchId)) };
+    return {
+      data: toBranchResponse(await this.branches.getBranch(params.branchId)),
+    };
   }
 
   @Patch(':branchId')
@@ -81,7 +83,9 @@ export class BranchesController {
   })
   async update(@Param() params: BranchIdParams, @Body() dto: UpdateBranchDto) {
     return {
-      data: toBranchResponse(await this.branches.update(params.branchId, dto)),
+      data: toBranchResponse(
+        await this.branches.updateBranch(params.branchId, dto),
+      ),
     };
   }
 }

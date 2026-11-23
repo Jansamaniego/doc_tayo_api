@@ -89,14 +89,17 @@ export class LoginService {
       throw new DomainError('INVALID_CREDENTIALS');
     }
 
-    const rehash = this.hasher.needsRehash(usable.passwordHash!)
+    const upgradedPasswordHash = this.hasher.needsRehash(usable.passwordHash!)
       ? await this.hasher.hash(password)
       : undefined;
-    const memberships = await this.memberships.list(usable.id);
-    const active = memberships.filter(
-      (m) => m.membershipStatus === 'active' && m.tenantStatus === 'active',
+    const memberships = await this.memberships.listUserMemberships(usable.id);
+    const activeMemberships = memberships.filter(
+      (membership) =>
+        membership.membershipStatus === 'active' &&
+        membership.tenantStatus === 'active',
     );
-    const activeTenantId = active.length === 1 ? active[0]!.tenantId : null;
+    const activeTenantId =
+      activeMemberships.length === 1 ? activeMemberships[0]!.tenantId : null;
 
     const session = await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
@@ -104,7 +107,9 @@ export class LoginService {
         data: {
           failedLoginCount: 0,
           lockedUntil: null,
-          ...(rehash ? { passwordHash: rehash } : {}),
+          ...(upgradedPasswordHash
+            ? { passwordHash: upgradedPasswordHash }
+            : {}),
         },
       });
       const created = await this.sessions.create(tx, {

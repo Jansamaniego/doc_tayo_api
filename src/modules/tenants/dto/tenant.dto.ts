@@ -62,16 +62,16 @@ export class TenantEnvelope {
   @ApiProperty({ type: TenantResponse }) data!: TenantResponse;
 }
 
-export function toTenantResponse(row: TenantResponse): TenantResponse {
+export function toTenantResponse(tenantRow: TenantResponse): TenantResponse {
   return {
-    id: row.id,
-    name: row.name,
-    slug: row.slug,
-    status: row.status,
-    timezone: row.timezone,
-    contactEmail: row.contactEmail,
-    contactPhone: row.contactPhone,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    id: tenantRow.id,
+    name: tenantRow.name,
+    slug: tenantRow.slug,
+    status: tenantRow.status,
+    timezone: tenantRow.timezone,
+    contactEmail: tenantRow.contactEmail,
+    contactPhone: tenantRow.contactPhone,
+    createdAt: tenantRow.createdAt,
+    updatedAt: tenantRow.updatedAt,
   };
 }

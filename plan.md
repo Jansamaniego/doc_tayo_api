@@ -2,12 +2,14 @@
 
 > **Scope:** Backend only (`doc-tayo-api`). The frontend has its own independent plan. This document only describes API contracts the frontend will consume, never frontend implementation.
 >
-> **Status:** Phases 1 (Project Foundation), 2 (Multi-Tenancy Foundation) and 3 (Authentication) are **implemented**; Phases 4–7 are still plan-only and require approval of their child plans before implementation. This document was last aligned with the codebase after Phase 3 (see §0; per-phase deviations are recorded in each child plan's "As Built" section).
+> **Status:** Phases 1 (Project Foundation), 2 (Multi-Tenancy Foundation), 3 (Authentication) and 4 (User Management & Authorization) are **implemented**; Phases 5–7 are still plan-only and require approval of their child plans before implementation. This document was last aligned with the codebase after Phase 4 (see §0; per-phase deviations are recorded in each child plan's "As Built" section).
 >
 > **Sync rule:** this plan and the child plans describe the code **as it is**. Whenever implemented code differs from a plan, the plan is edited in the same change (see `CLAUDE.md`, "Plans and docs stay aligned with the code").
 >
+> **Deferred work:** everything decided for "later" is listed in [`later.md`](later.md) and marked `TODO-LATER L-xx` where it was decided.
+>
 > **Child plans** (must stay consistent with this document):
-> `plans/00-project-foundation.md` (Phase 1, implemented) · `plans/01-multitenancy.md` (Phase 2, implemented) · `plans/02-authentication.md` (Phase 3, implemented) · `plans/03-user-management-and-authorization.md` · `plans/04-core-clinic-apis.md` · `plans/05-additional-clinic-apis.md` (03–05 not written yet)
+> `plans/00-project-foundation.md` (Phase 1, implemented) · `plans/01-multitenancy.md` (Phase 2, implemented) · `plans/02-authentication.md` (Phase 3, implemented) · `plans/03-user-management-and-authorization.md` (Phase 4, implemented) · `plans/04-core-clinic-apis.md` · `plans/05-additional-clinic-apis.md` (04–05 not written yet)
 
 ---
 
@@ -23,16 +25,16 @@ The Phase 1 foundation is in place. Everything below was verified against the re
 | Tests | Vitest 4: unit (`src/**/*.spec.ts`, `test/architecture/**`) and e2e (`test/**/*.e2e-spec.ts`, real PostgreSQL), supertest | Mocks are `vi.fn()`. No Jest. |
 | Lint/format | oxlint (type-aware) + Prettier. **ESLint is not used** (ADR-0006) | Rules oxlint cannot express live in `test/architecture/forbidden-patterns.spec.ts`. |
 | ORM | **Prisma `7.10.1` pinned exactly** for `prisma`, `@prisma/client` and `@prisma/adapter-pg` (ADR-0001). Prisma 8 RC removed | Do not run `npm i prisma@latest` (it installs the 8 RC). |
-| Prisma layout | `prisma.config.ts` (Prisma 7 `defineConfig`; datasource URL = `DATABASE_MIGRATION_URL`, loads `.env` itself); schema folder `prisma/schema/` (`base.prisma`, `identity.prisma`, `tenancy.prisma`, `audit.prisma`); migrations `tenancy_foundation` (Phase 2) and `authentication` (Phase 3, also creates the `nest_outbox` schema); generated client in `src/generated/prisma` (gitignored) | Phase 2 added the tenancy models, Phase 3 the credential, session and invitation models. |
+| Prisma layout | `prisma.config.ts` (Prisma 7 `defineConfig`; datasource URL = `DATABASE_MIGRATION_URL`, loads `.env` itself); schema folder `prisma/schema/` (`base.prisma`, `identity.prisma`, `tenancy.prisma`, `audit.prisma`); migrations `tenancy_foundation` (Phase 2), `authentication` (Phase 3, also creates the `nest_outbox` schema), `user_management` and `email_changed_session_reason` (Phase 4); generated client in `src/generated/prisma` (gitignored) | Phase 2 added the tenancy models, Phase 3 the credential, session and invitation models. |
 | Database | PostgreSQL 17. Roles: `doctayo_owner` (migrations), `doctayo_app` (runtime, DML only, `NOBYPASSRLS`). `scripts/db/bootstrap.sql` is idempotent. `PrismaService` fails fast on connect and refuses to start in production if its role is a superuser or bypasses RLS | Role separation (needed for a future RLS option) exists from day one. |
 | Config | `src/config` validates every env var at boot with `class-validator` and exposes typed namespaces `app`, `database`, `cors`, `logging`, `swagger`, `observe`, `auth`, `mail`. `JWT_ACCESS_SECRET` is required in every environment. Only `src/config` and tests may touch `process` (lint rule) | The app refuses to start on invalid config; errors name variables, never values. |
 | HTTP foundation | `app.setup.ts` applies request id, access log, Helmet, CORS, 1 MB JSON limit, global prefix `api` + URI versioning (default `v1`), global `ValidationPipe`, `AllExceptionsFilter`, Swagger, shutdown hooks. `main.ts` and the e2e tests share it | Tests exercise the real stack. |
-| Errors | One envelope `{ error: { status, code, message, details?, requestId } }`, stable code catalog (`src/common/errors/error-codes.ts`, `docs/error-codes.md`), `DomainError`. Active since Phase 2: `UNAUTHENTICATED`, `FORBIDDEN`, `TENANT_NOT_SELECTED`, `TENANT_SUSPENDED`, `TENANT_DEACTIVATED`, `TENANT_ACCESS_DENIED`. `CONFLICT` is produced by the tenant lifecycle service and invitations. Added in Phase 3: `INVALID_CREDENTIALS`, `ACCESS_TOKEN_EXPIRED`, `TOKEN_INVALID`, `ROLE_NOT_ASSIGNABLE` and the field codes `PASSWORD_TOO_COMMON`, `PASSWORD_CONTAINS_EMAIL`, `PASSWORD_INCORRECT`. `RATE_LIMITED` (429) comes from the throttler (mapped from its 429) and from account lockout (a `DomainError` with `Retry-After`); `METHOD_NOT_ALLOWED` (405) is only mapped from framework exceptions | Success envelopes (`{ data }`, `{ data, meta }`) are returned explicitly by controllers; no global wrapping interceptor (ADR-0005). |
+| Errors | One envelope `{ error: { status, code, message, details?, requestId } }`, stable code catalog (`src/common/errors/error-codes.ts`, `docs/error-codes.md`), `DomainError`. Active since Phase 2: `UNAUTHENTICATED`, `FORBIDDEN`, `TENANT_NOT_SELECTED`, `TENANT_SUSPENDED`, `TENANT_DEACTIVATED`, `TENANT_ACCESS_DENIED`. `CONFLICT` is produced by the tenant lifecycle service and invitations. Added in Phase 3: `INVALID_CREDENTIALS`, `ACCESS_TOKEN_EXPIRED`, `TOKEN_INVALID`, `ROLE_NOT_ASSIGNABLE` and the field codes `PASSWORD_TOO_COMMON`, `PASSWORD_CONTAINS_EMAIL`, `PASSWORD_INCORRECT`. Added in Phase 4: `LAST_OWNER`, `OWNER_REQUIRED`, `SELF_ACTION_FORBIDDEN`. `RATE_LIMITED` (429) comes from the throttler (mapped from its 429) and from account lockout (a `DomainError` with `Retry-After`); `METHOD_NOT_ALLOWED` (405) is only mapped from framework exceptions | Success envelopes (`{ data }`, `{ data, meta }`) are returned explicitly by controllers; no global wrapping interceptor (ADR-0005). |
 | Observability | `@nestjs/observe` configured with PHI redaction, request-body capture off, header allow-list, query strings obfuscated, `forwardLogs` off. Request ids are server-validated UUIDs (ADR-0004) | Observe is enabled by default only in production. |
 | Health | `GET /api/health` (liveness, no dependencies) and `GET /api/health/ready` (real `SELECT 1`, 1 s timeout, up/down only), version-neutral, via `@nestjs/terminus` | `@Public()` (Phase 2), so it stays reachable under the deny-by-default guards. |
 | Docker | Multi-stage `Dockerfile` (`runtime` and `migrate` targets, non-root, `HEALTHCHECK`); a single local Compose stack (`api`, `postgres`, one-off `migrate`); CI builds both targets | See §2.1. |
 | CI | GitHub Actions: lint, format check, typecheck, unit tests, bootstrap DB, `migrate deploy`, e2e against Postgres 17, build, informational `npm audit`, Docker build | |
-| Domain code | Tenancy foundation (Phase 2): tenants, memberships, roles, branches, audit, request context, guards (`AuthGuard` -> `TenantGuard` -> `PermissionsGuard`), `TenantPrismaService`. Authentication (Phase 3): Argon2id passwords, access JWT + server-side sessions with rotated refresh cookies, login/refresh/logout/switch-tenant, password reset/change, account setup, invitations, throttling and lockout, mail through the transactional outbox, nightly cleanup, audited auth events; the production authenticator is `JwtAuthenticator`. No clinic data | Phase 4 adds member management and the platform-admin API. |
+| Domain code | Tenancy foundation (Phase 2): tenants, memberships, roles, branches, audit, request context, guards (`AuthGuard` -> `PlatformAdminGuard` (Phase 4) -> `TenantGuard` -> `PermissionsGuard`), `TenantPrismaService`. Authentication (Phase 3): Argon2id passwords, access JWT + server-side sessions with rotated refresh cookies, login/refresh/logout/switch-tenant, password reset/change, account setup, invitations, throttling and lockout, mail through the transactional outbox, nightly cleanup, audited auth events; the production authenticator is `JwtAuthenticator`. User management (Phase 4): member administration with the pure membership policy and serializable last-owner checks, roles/permissions listing, invitation listing and revocation, `PATCH /me` and email change, the platform-admin API (`/admin/*`) and its grant script, the role x endpoint matrix test. No clinic data | Phase 5 adds the clinic domain (patients, appointments, encounters). |
 | Installed in Phase 3 | `@nestjs/jwt`, `argon2`, `@nestjs/throttler`, `@nestjs/schedule`, `cookie-parser`, and (pinned exactly, both 0.x) `@nestjs/mail` 0.0.2 and `@nestjs/outbox` 0.1.4 | Mail and outbox are confined to `modules/mail` (ADR-0013). |
 | Not installed (by design) | Redis, BullMQ, `@nestjs/authentication`, any AWS SDK | Added only in the phase that needs them. |
 
@@ -65,7 +67,7 @@ The Phase 1 foundation is in place. Everything below was verified against the re
 | API docs | `@nestjs/swagger` (**installed**) | OpenAPI 3; served at `/api/docs`; on by default outside production, off in production (`SWAGGER_ENABLED`). |
 | Validation | DTOs + `class-validator` / `class-transformer` via global `ValidationPipe` (**installed**) | `whitelist: true`, `forbidNonWhitelisted: true`, `transform: true`, implicit conversion off. |
 | Config | `@nestjs/config` with schema-validated env at startup (**installed**) | App refuses to boot with invalid config. Environment-driven so one image runs in every environment (§2.1). |
-| Auth | `@nestjs/jwt` + `argon2` on the existing `Authenticator` seam; `@nestjs/authentication` evaluated and **not adopted** (ADR-0011) | Revisit `@nestjs/authentication` at 1.0, especially for MFA/OIDC. `@nestjs/authorization` is evaluated at Phase 4. |
+| Auth | `@nestjs/jwt` + `argon2` on the existing `Authenticator` seam; `@nestjs/authentication` evaluated and **not adopted** (ADR-0011) | Revisit `@nestjs/authentication` at 1.0, especially for MFA/OIDC. `@nestjs/authorization` evaluated in Phase 4 and **not adopted** (ADR-0014; re-evaluation `TODO-LATER L-27`). |
 | Password hashing | Argon2id (`argon2` package) | OWASP-recommended parameters (§8.1). |
 | Rate limiting | `@nestjs/throttler` 6.x (**Phase 3, done**) | In-memory store while single-instance; a shared store (for example Redis) only when scaled out and only once Redis is actually adopted. |
 | Health checks | `@nestjs/terminus` (**installed**) | `/api/health` (liveness), `/api/health/ready` (DB). |
@@ -95,7 +97,7 @@ The Phase 1 foundation is in place. Everything below was verified against the re
 
 Local Compose services: `api`, `postgres`, `migrate` (profile `tools`, so `up` never runs it). Commands: `docker compose up --build -d`, `docker compose run --rm migrate`, `docker compose down` (keeps data), `docker compose down -v` (**deletes the database volume**). Full guide: `docs/docker.md`; rationale: ADR-0007.
 
-**Redis (future, not implemented).** Nothing in the repository references Redis. If it is adopted (for example for shared rate limiting or queues), the change is additive: a new service in Compose, a new validated connection variable in `src/config`, and an `environment:` entry on `api`; locally it would be reached by service name and in production through a managed endpoint, with no image change. The same applies to any other external dependency. Do not add Redis packages, services or variables before a feature needs them.
+**Redis (future, not implemented; `TODO-LATER L-19`).** Nothing in the repository references Redis. If it is adopted (for example for shared rate limiting or queues), the change is additive: a new service in Compose, a new validated connection variable in `src/config`, and an `environment:` entry on `api`; locally it would be reached by service name and in production through a managed endpoint, with no image change. The same applies to any other external dependency. Do not add Redis packages, services or variables before a feature needs them.
 
 ---
 
@@ -150,14 +152,14 @@ Route categories (every route must be exactly one — enforced by a test, §11.6
 - `@Public()` — no auth (login, refresh, password reset, health).
 - `@TenantNotRequired()` — authenticated, no active tenant needed (`/me`, `/me/memberships`, switch-tenant, create tenant).
 - Default — authenticated **and** tenant-scoped.
-- `@PlatformAdmin()` — platform operator routes under `/api/v1/admin/*` (**Phase 4**; not implemented yet).
+- `@PlatformAdmin()` — platform operator routes under `/api/v1/admin/*` (**implemented, Phase 4**): authenticated, no tenant, `users.platform_role = platform_admin` (read with the session on every request, `PlatformAdminGuard`). The platform role grants nothing on tenant routes.
 
-As built in Phase 2: `@Public()`, `@TenantNotRequired()` and `@RequirePermissions(...)`; the default category (tenant-scoped) must declare permissions, otherwise `PermissionsGuard` denies the route (`test/route-registry.e2e-spec.ts`).
+As built: `@Public()`, `@TenantNotRequired()` and `@RequirePermissions(...)` (Phase 2) and `@PlatformAdmin()` (Phase 4); the default category (tenant-scoped) must declare permissions, otherwise `PermissionsGuard` denies the route; `/admin` routes are exactly the `@PlatformAdmin()` ones (`test/route-registry.e2e-spec.ts`).
 
 ### 3.4 Enforcing isolation without relying on developer memory
 
 - **Tenant-scoped Prisma client** (Prisma Client extension): for every model in a registry of tenant-owned models, it injects `tenantId` from `RequestContext` into `where` for reads/updates/deletes and into `data` for creates. If a tenant-owned model is queried with no tenant in context, it **throws**.
-- **Unscoped access is explicit**: the raw `PrismaService` is only injectable in an allow-list of modules: today `health`, `tenancy`, `tenants`, `audit`, `access-control`; later `auth`, `users`, `admin`. Domain modules (`branches`, and later `patients`, …) receive only `TenantPrismaService`. `test/architecture/prisma-access.spec.ts` enforces this (§11.6).
+- **Unscoped access is explicit**: the raw `PrismaService` is only injectable in an allow-list of modules: `health`, `tenancy`, `tenants`, `audit`, `access-control`, `auth`, `users`, `mail`, `maintenance`, `admin`. Domain modules (`branches`, `members`, and later `patients`, …) receive only `TenantPrismaService`. `test/architecture/prisma-access.spec.ts` enforces this (§11.6).
 - **Unique lookups stay tenant-safe**: the extension adds `tenantId` to the `where` of `findUnique`, `update`, `delete` and `upsert` (Prisma accepts extra non-unique fields in a unique filter; verified in the Phase 2 spike), so a foreign id behaves as not found.
 - **`TenantPrismaService` wraps the extended client** and exposes only model delegates and `$transaction`, because the extended client itself would hand out `$queryRaw`. It throws when no tenant is in context, forbids a conflicting or changed `tenantId`, and refuses update/delete on append-only models (`AuditLog`).
 - **Composite foreign keys** (§6.4) make cross-tenant references fail at the database even if application code is wrong.
@@ -169,17 +171,17 @@ As built in Phase 2: `@Public()`, `@TenantNotRequired()` and `@RequirePermission
 
 | Stage | Behavior |
 |---|---|
-| **Creation / onboarding** | One transaction creates: the owner user (found by normalized email, else created with `status = pending` until the emailed account-setup link sets a password), tenant (`status = active`), default branch (`Main`), the five system roles from templates, owner membership (`active`) and an audit entry. **A service only (`TenantOnboardingService`), no HTTP endpoint** (since Phase 3 it also issues the owner's 7-day setup link, or an ownership notice for an existing account, in the same transaction); the endpoint is `POST /api/v1/admin/tenants` in Phase 4. Initially **provisioned by a platform admin** (controlled pilot); a self-service signup endpoint can be enabled later by config (Q3). |
+| **Creation / onboarding** | One transaction creates: the owner user (found by normalized email, else created with `status = pending` until the emailed account-setup link sets a password), tenant (`status = active`), default branch (`Main`), the five system roles from templates, owner membership (`active`) and an audit entry. `TenantOnboardingService` (since Phase 3 it also issues the owner's 7-day setup link, or an ownership notice for an existing account, in the same transaction), reached over HTTP through `POST /api/v1/admin/tenants` (platform admin, Phase 4). Initially **provisioned by a platform admin** (controlled pilot); a self-service signup endpoint can be enabled later by config (Q3). |
 | **Configuration** | Owner/admin manages profile (name, contact, timezone default `Asia/Manila`), branches, staff invitations, roles. |
-| **Membership management** | Invite by email → `invitations` row (hashed token, 7-day expiry) → acceptance creates/activates membership. Statuses: `invited`, `active`, `suspended`, `removed`. Invariant: a tenant always has ≥ 1 active owner; the last owner cannot be removed or demoted. |
+| **Membership management** | Invite by email → `invitations` row (hashed token, 7-day expiry) → acceptance creates/activates membership. Statuses: `invited`, `active`, `suspended`, `removed`. Invariant: a tenant always has ≥ 1 active owner; the last owner cannot be removed, suspended or demoted (Phase 4: `/members` actions, pure policy `membership.policy.ts`, serializable transactions so concurrent changes cannot break it). |
 | **Switching** | `POST /auth/switch-tenant` (§3.3). Last-used tenant stored on the session for convenience. |
-| **Suspension** | `status = suspended` (e.g., non-payment, investigation): active members' tenant-scoped requests return `403 TENANT_SUSPENDED`; non-members get `TENANT_ACCESS_DENIED` (the state is not revealed to them); data untouched. Reversible. Service: `TenantLifecycleService.suspend/reactivate` (audited; no HTTP endpoint in Phase 2; no free-text reason because `audit_logs` stores field names only). |
+| **Suspension** | `status = suspended` (e.g., non-payment, investigation): active members' tenant-scoped requests return `403 TENANT_SUSPENDED`; non-members get `TENANT_ACCESS_DENIED` (the state is not revealed to them); data untouched. Reversible. Service: `TenantLifecycleService.suspend/reactivate` (audited; HTTP: `PATCH /api/v1/admin/tenants/:id/status`, Phase 4; no free-text reason because `audit_logs` stores field names only). |
 | **Deactivation** | `status = deactivated` at owner/platform request: access blocked (`403 TENANT_DEACTIVATED`), data export offered, data retained for the retention period (§8.13). One-way in Phase 2. |
 | **Deletion** | Only after retention period, by platform admin, as a documented, audited purge job. Never an API `DELETE` on tenants. |
 
 ### 3.6 PostgreSQL Row-Level Security (RLS) — assessment
 
-**Recommendation: do not enable RLS in the initial phases; design every table so RLS can be added later without schema change, and run an RLS spike in Phase 7 (or earlier if Q2 says so) on the most sensitive tables.**
+**Recommendation (`TODO-LATER L-13`): do not enable RLS in the initial phases; design every table so RLS can be added later without schema change, and run an RLS spike in Phase 7 (or earlier if Q2 says so) on the most sensitive tables.**
 
 Assessment:
 - RLS needs the current tenant per connection (e.g., `current_setting('app.tenant_id')`). Prisma uses a connection pool, so a session-level `SET` would leak between requests.
@@ -219,22 +221,22 @@ Authentication knows nothing about clinic business logic; it lives in the same d
 | Flow | Endpoint (representative) | Key rules |
 |---|---|---|
 | Account creation | Via invitation acceptance or tenant onboarding; public self-registration **off by default** (Q3) | Email normalized (trimmed, lowercased) and unique. |
-| Email verification | `POST /auth/email/verify` (**deferred to Phase 4**, plans/02 D6) | Nothing produces verification tokens until email change (Phase 4) or self-registration. Consuming an emailed invitation, setup or reset token already marks the email verified. |
+| Email verification | `POST /auth/email/verify` (Phase 4) | Completes an email change (the only producer of verification tokens: `email_change` tokens, 30 minutes, to the new address); sets `email_verified_at`, revokes every session, notifies the old address. Consuming an emailed invitation, setup or reset token also marks the email verified. |
 | Login | `POST /auth/login` | Generic failure message (`INVALID_CREDENTIALS`); throttled (§8.9). Response includes the user's memberships so the client can choose a tenant. |
 | Refresh | `POST /auth/refresh` | Rotation + reuse detection. |
 | Logout | `POST /auth/logout` | Revokes current session. |
 | Logout everywhere | `POST /auth/logout-all` | Revokes all user sessions. |
 | Switch tenant | `POST /auth/switch-tenant` | Verifies membership (the same rule as `TenantGuard`); stores the tenant on the session; effective on the next request, no new token. |
 | Current user | `GET /me` | Profile + active tenant + effective permissions in that tenant. |
-| Profile | `PATCH /me` (**Phase 4**) | Global profile fields only (name, phone). Email change requires re-verification. |
+| Profile | `PATCH /me`; email change `POST /me/email` (Phase 4) | Global profile fields only (name; a phone field is `TODO-LATER L-01`). Email change needs the current password and re-verification of the new address; always `202` (no enumeration). |
 | Change password | `POST /me/password` | Requires current password; revokes all other sessions. |
 | Forgot password | `POST /auth/password/forgot` | Always returns `202` (no account enumeration). Single-use hashed token, 30 min expiry. |
 | Reset password | `POST /auth/password/reset` | Consumes token, revokes all sessions. |
 | Sessions | `GET /me/sessions`, `DELETE /me/sessions/:id` | Device/IP/last-used metadata. Revoking another user's session id is `404`. |
 | Account setup | `POST /auth/account/setup` | First password for an onboarded `pending` owner, from a single-use 7-day emailed link. |
-| Invitations | `POST /invitations`, `POST /invitations/:id/resend`, `POST /invitations/accept` | Create/resend need `members.invite`; accept is public (the token is the credential). Listing and revocation: Phase 4. |
-| Activation/deactivation | Platform admin: `PATCH /admin/users/:id/status` | Deactivated users cannot log in; all sessions revoked. Tenant admins suspend **memberships**, not global accounts. |
-| Assisted reset | Tenant admin can re-send an invitation/reset email for a member | Supports staff who struggle with self-service; admin never sees or sets passwords. |
+| Invitations | `POST /invitations`, `POST /invitations/:id/resend`, `POST /invitations/accept` | Create/resend need `members.invite`; accept is public (the token is the credential). Listing `GET /invitations` (`members.read`) and revocation `POST /invitations/:id/revoke` (`members.invite`): Phase 4. |
+| Activation/deactivation | Platform admin: `PATCH /admin/users/:id/status` (Phase 4) | Deactivated users cannot log in; all sessions revoked. A `pending` user is not activated here. Tenant admins suspend **memberships** (`POST /members/:id/suspend`), not global accounts. |
+| Assisted reset | Tenant admin re-sends an invitation (`POST /invitations/:id/resend`, implemented); an admin-triggered reset email is **deferred** (plans/03 D9) | Supports staff who struggle with self-service; admin never sees or sets passwords. |
 
 ---
 
@@ -242,12 +244,12 @@ Authentication knows nothing about clinic business logic; it lives in the same d
 
 ### 5.1 Model
 
-- **Permissions** — a global, code-defined catalog (`src/modules/access-control/catalog.ts`; rows inserted by the migration that introduces a key, checked against the table by a test; not user-editable), keyed as `resource.action`. **Phase 2 catalog (four keys): `tenant.read`, `tenant.settings.manage`, `branches.read`, `branches.manage`**; each later phase appends its own. Target catalog: `patients.read`, `patients.write`, `medical_records.read`, `medical_records.write`, `prescriptions.issue`, `appointments.manage`, `billing.manage`, `members.manage`, `roles.manage`, `branches.manage`, `audit_logs.read`, `tenant.settings.manage`…
+- **Permissions** — a global, code-defined catalog (`src/modules/access-control/catalog.ts`; rows inserted by the migration that introduces a key, checked against the table by a test; not user-editable), keyed as `resource.action`. **Catalog today (seven keys): `tenant.read`, `tenant.settings.manage`, `branches.read`, `branches.manage` (Phase 2), `members.invite` (Phase 3), `members.read`, `members.manage` (Phase 4)**; each later phase appends its own. Target catalog: `patients.read`, `patients.write`, `medical_records.read`, `medical_records.write`, `prescriptions.issue`, `appointments.manage`, `billing.manage`, `members.manage`, `roles.manage`, `branches.manage`, `audit_logs.read`, `tenant.settings.manage`…
 - **Roles** — **tenant-owned**. On tenant creation, default roles are created from code-defined templates: Clinic Owner, Clinic Administrator, Doctor, Nurse, Receptionist. Roles have `is_system` (template-derived; protected from deletion) and a stable `key` (`owner`, `clinic_admin`, `doctor`, `nurse`, `receptionist`). Phase 2 templates: owner and clinic_admin hold every permission; doctor, nurse and receptionist hold read-only permissions.
 - **Role permissions** — `role_permissions (tenant_id, role_id, permission_id)`.
 - **Membership roles** — `membership_roles (tenant_id, membership_id, role_id)`. Roles attach to the membership (user-in-tenant), which is how "different roles in different tenants" works. This replaces the proposed `user_roles` table.
-- **Platform (global) roles** — minimal: a `platform_role` enum on `users` (`none`, `platform_admin`; `support` not added). The column exists since Phase 2; nothing reads it until Phase 4. Platform admins manage tenants and accounts via `/api/v1/admin/*`; they do **not** automatically get access to tenant clinical data.
-- **Custom roles** — the schema supports tenant-defined roles from day one; the **API for creating/editing custom roles is a future enhancement**. Initially tenants assign the default roles only.
+- **Platform (global) roles** — minimal: a `platform_role` enum on `users` (`none`, `platform_admin`; `support` not added). The column exists since Phase 2; since Phase 4 the authenticator reads it with the session, `PlatformAdminGuard` enforces it, and it is granted only by `npm run admin:grant` (no HTTP). Platform admins manage tenants and accounts via `/api/v1/admin/*` (Phase 4); they do **not** automatically get access to tenant clinical data. The role is granted only by a script (`npm run admin:grant`), never over HTTP (plans/03 D7).
+- **Custom roles** — the schema supports tenant-defined roles from day one; the **API for creating/editing custom roles is a future enhancement** (`TODO-LATER L-04`). Initially tenants assign the default roles only.
 
 ### 5.2 Enforcement in NestJS
 
@@ -255,11 +257,12 @@ Global guard order:
 
 1. `ThrottlerGuard` — rate limits apply before authentication (§8 item 9).
 2. `AuthGuard` — asks the pluggable `Authenticator` for the principal; skipped for `@Public()`. The production binding is `JwtAuthenticator` (session re-verified on every request); tests may bind `TestAuthenticator` from `test/support/`.
-3. `TenantGuard` — membership/tenant validation; populates `RequestContext`; skipped for `@Public()` and `@TenantNotRequired()`.
-4. `PermissionsGuard` — checks `@RequirePermissions('patients.write')` against the context. **A tenant-scoped route without `@RequirePermissions` is denied at runtime and fails the route-registry test** (deny by default).
-5. **Resource-level checks** in services, through small policy functions per domain (e.g., `EncounterPolicy.canAmend(ctx, encounter)`), not ad-hoc `if`s in controllers.
+3. `PlatformAdminGuard` — on `@PlatformAdmin()` routes only, requires the platform role (Phase 4).
+4. `TenantGuard` — membership/tenant validation; populates `RequestContext`; skipped for `@Public()`, `@TenantNotRequired()` and `@PlatformAdmin()`.
+5. `PermissionsGuard` — checks `@RequirePermissions('patients.write')` against the context. **A tenant-scoped route without `@RequirePermissions` is denied at runtime and fails the route-registry test** (deny by default).
+6. **Resource-level checks** in services, through small **pure** policy functions per domain that return an error code (first one, Phase 4: `getMemberChangeErrorCode` in `modules/members/administration/membership.policy.ts`; later e.g. encounter amendment), not ad-hoc `if`s in controllers. `@nestjs/authorization` is not used (ADR-0014).
 
-Cross-tenant access to a record returns **404 Not Found**, not 403, so record existence is not leaked. (As built in Phase 2 the 404 is not yet logged as a security event; only `TenantGuard` membership denials are logged, with ids only.)
+Cross-tenant access to a record returns **404 Not Found**, not 403, so record existence is not leaked. (As built in Phase 2 the 404 is not yet logged as a security event, `TODO-LATER L-14`; only `TenantGuard` membership denials are logged, with ids only.)
 
 ---
 
@@ -291,7 +294,7 @@ Cross-tenant access to a record returns **404 Not Found**, not 403, so record ex
 | `users` | Global | **Phase 2:** `email` (required, unique, normalized), `full_name`, `status` (`pending` \| `active` \| `deactivated`), `platform_role` (`none` \| `platform_admin`). **Phase 3 added:** `password_hash` (globally omitted from Prisma results), `email_verified_at`, `password_changed_at`, `failed_login_count`, `locked_until`. |
 | `sessions` | Global (Phase 3) | One row per refresh-token family: `active_tenant_id`, `principal_type`, user agent, IP, `last_used_at`, `idle_expires_at`, `absolute_expires_at`, `revoked_at`, `revoked_reason`. |
 | `refresh_tokens` | Global (Phase 3) | SHA-256 hash of each issued refresh token, `rotated_at`; a rotated token presented again is reuse. |
-| `user_tokens` | Global (Phase 3) | Hashed single-use tokens, `type` (`password_reset`, `account_setup`; `email_verification` is added when something produces it), `expires_at`, `used_at`. |
+| `user_tokens` | Global (Phase 3) | Hashed single-use tokens, `type` (`password_reset`, `account_setup`, `email_change` (Phase 4)), `expires_at`, `used_at`, `new_email` (Phase 4; set exactly for `email_change`, check constraint). |
 | `tenants` | Global (the root) | `name`, `slug` (the only unique column; two clinics may share a name), `status` (`active` \| `suspended` \| `deactivated`), `timezone` (default `Asia/Manila`), `contact_email?`, `contact_phone?`. |
 | `branches` | Tenant | `UNIQUE(tenant_id, name)`, `address_line?`, `city?`, `province?`, `timezone?` override, `is_active`. |
 | `tenant_memberships` | Tenant | `UNIQUE(tenant_id, user_id)`, status, job title, joined/removed dates. |
@@ -330,7 +333,7 @@ Cross-tenant access to a record returns **404 Not Found**, not 403, so record ex
 | Data | Strategy |
 |---|---|
 | Clinical records (encounters, notes, diagnoses, prescriptions) | **Never deleted via API.** Void/amend with reason; retained per retention policy. |
-| Patients | Archive (`archived_at`); merge-duplicates is a future feature. Hard delete only via audited retention/erasure job. |
+| Patients | Archive (`archived_at`); merge-duplicates is a future feature (`TODO-LATER L-09`). Hard delete only via audited retention/erasure job. |
 | Financial records | Immutable once issued; corrections via void + reissue or credit entries. |
 | Configuration (branches, services, roles) | Deactivate (`is_active = false`) if referenced; hard delete only if never used. |
 | Memberships | Status `removed`; row kept for audit history. |
@@ -432,11 +435,12 @@ POST   /api/v1/auth/switch-tenant               (auth, no tenant required)
 POST   /api/v1/auth/password/forgot
 POST   /api/v1/auth/password/reset
 POST   /api/v1/auth/account/setup               (onboarded owners, token in body)
-POST   /api/v1/auth/email/verify                (planned, Phase 4; plans/02 D6)
+POST   /api/v1/auth/email/verify                (implemented, Phase 4; token in body)
 
-# Current user (auth, no tenant required) — implemented, Phase 3 (except PATCH)
+# Current user (auth, no tenant required) — implemented, Phases 3–4
 GET    /api/v1/me
-PATCH  /api/v1/me                               (planned, Phase 4)
+PATCH  /api/v1/me                               (Phase 4)
+POST   /api/v1/me/email                         (Phase 4)
 POST   /api/v1/me/password
 GET    /api/v1/me/memberships
 GET    /api/v1/me/sessions
@@ -451,13 +455,17 @@ GET    /api/v1/branches/:branchId                (implemented)
 PATCH  /api/v1/branches/:branchId                (implemented; no DELETE, deactivate with isActive)
 
 # Members, invitations, roles
-GET    /api/v1/members                          (planned, Phase 4)
-PATCH  /api/v1/members/:membershipId            (planned, Phase 4; status, roles)
+GET    /api/v1/members                          (implemented, Phase 4; members.read)
+GET    /api/v1/members/:membershipId            (implemented, Phase 4; members.read)
+PATCH  /api/v1/members/:membershipId            (implemented, Phase 4; members.manage; roles, job title)
+POST   /api/v1/members/:membershipId/suspend    (implemented, Phase 4; members.manage; also /reactivate, /remove)
 POST   /api/v1/invitations                      (implemented, Phase 3; members.invite)
 POST   /api/v1/invitations/:invitationId/resend (implemented, Phase 3; members.invite)
 POST   /api/v1/invitations/accept               (implemented, Phase 3; public, token in body)
-GET    /api/v1/roles                            (planned, Phase 4)
-GET    /api/v1/permissions                      (planned, Phase 4)
+GET    /api/v1/invitations                      (implemented, Phase 4; members.read)
+POST   /api/v1/invitations/:invitationId/revoke (implemented, Phase 4; members.invite)
+GET    /api/v1/roles                            (implemented, Phase 4; members.read)
+GET    /api/v1/permissions                      (implemented, Phase 4; members.read)
 
 # Clinic operations (planned, Phases 5–6)
 GET    /api/v1/patients?q=…
@@ -469,9 +477,13 @@ POST   /api/v1/appointments/:appointmentId/cancel
 POST   /api/v1/encounters/:encounterId/finalize
 POST   /api/v1/encounters/:encounterId/prescriptions
 
-# Platform administration (planned, Phase 4)
+# Platform administration (implemented, Phase 4; @PlatformAdmin)
 POST   /api/v1/admin/tenants
+GET    /api/v1/admin/tenants
+GET    /api/v1/admin/tenants/:tenantId
 PATCH  /api/v1/admin/tenants/:tenantId/status
+GET    /api/v1/admin/users
+GET    /api/v1/admin/users/:userId
 PATCH  /api/v1/admin/users/:userId/status
 ```
 
@@ -520,7 +532,7 @@ The backend cannot design UI, but it can make simple, forgiving workflows possib
 15. **Breach readiness** — security events (cross-tenant attempts, token reuse, brute force) surfaced as Observe alerts; documented incident response including the NPC notification timeline (understood to be 72 hours — confirm).
 16. **Secure error handling** — global exception filter maps known errors (Prisma `P2002` → 409, `P2025` → 404, validation → 400) to the standard shape; unknown errors → generic 500 with `requestId`; details only in server logs (PHI-free).
 17. **HTTP hardening** — `helmet`, `trust proxy` configured correctly for real client IPs, no `X-Powered-By`.
-18. **Dependency hygiene** — lockfile committed, `npm audit` in CI (informational for now; make blocking once the baseline is understood), no pre-release packages in production paths. Prisma is pinned exactly to `7.10.1` for this reason (ADR-0001).
+18. **Dependency hygiene** — lockfile committed, `npm audit` in CI (informational for now; make blocking once the baseline is understood), no pre-release packages in production paths. Making the audit blocking is `TODO-LATER L-17`. Prisma is pinned exactly to `7.10.1` for this reason (ADR-0001).
 
 ---
 
@@ -541,8 +553,8 @@ src/
     filters/                   # AllExceptionsFilter
     http/                      # request id + access log middleware
     dto/                       # ApiResponse / PaginatedResponse envelopes, pagination query DTO
-    decorators/                # @Public, @TenantNotRequired, @RequirePermissions; later: @PlatformAdmin, @CurrentContext
-    guards/                    # AuthGuard, PermissionsGuard; later: PlatformAdminGuard
+    decorators/                # @Public, @TenantNotRequired, @RequirePermissions, @PlatformAdmin; later: @CurrentContext
+    guards/                    # AuthGuard, PlatformAdminGuard, PermissionsGuard, UserThrottleGuard
     auth/                      # Authenticator seam (AUTHENTICATOR token, Principal); the production binding lives in modules/auth
     validation/                # IANA timezone validator, trim transform
     utils/                     # later
@@ -554,30 +566,31 @@ src/
     health/                    # liveness + readiness (exists)
     audit/                     # AuditService (same-transaction, append-only audit_logs)
     auth/                      # login, access tokens, sessions, refresh rotation, password flows, account setup, invitation acceptance, throttle config (JwtAuthenticator)
-    users/                     # /me, /me/memberships, /me/sessions, POST /me/password; later: global profile, platform account admin
+    users/                     # /me (GET, PATCH), /me/memberships, /me/sessions, POST /me/password, POST /me/email
     tenants/                   # TenantOnboardingService, TenantLifecycleService, tenant profile endpoints
     tenancy/                   # TenantGuard, MembershipResolver, TenancyModule (context middleware + global guards)
     branches/                  # branch endpoints (tenant client only)
-    members/                   # invitations (create, resend; tenant client only); later: member administration
+    members/                   # /members (administration/: queries, admin service, membership policy) and /invitations (invitations/); tenant client only
+    admin/                     # platform-admin API /admin/tenants, /admin/users (@PlatformAdmin; unscoped client) + grant-platform-admin (script only)
     mail/                      # transactional-outbox email: MailQueue, mail classes, outbox handler, transport selection
     maintenance/               # nightly cleanup job (@nestjs/schedule)
-    access-control/            # catalog.ts (permissions + role templates); later: roles, policies
-    patients/ practitioners/ appointments/ clinical/ services-catalog/ billing/ notifications/ reports/ admin/   # later
+    access-control/            # catalog.ts (permissions + role templates); GET /roles, GET /permissions
+    patients/ practitioners/ appointments/ clinical/ services-catalog/ billing/ notifications/ reports/   # later
 prisma/
   schema/                      # multi-file schema: base, identity, tenancy, audit; one file per later domain
-  migrations/                  # 20261118000000_tenancy_foundation (Phase 2), 20261119000000_authentication (Phase 3) and later
+  migrations/                  # 20261118000000_tenancy_foundation (Phase 2), 20261119000000_authentication (Phase 3), 20261123000000_user_management and 20261123000100_email_changed_session_reason (Phase 4)
   dev/                         # development seed (seed.ts); refuses to run in production
   seed/                        # later (production reference data, if ever needed)
 scripts/
-  db/                          # bootstrap.sql (roles, databases, grants), bootstrap.mjs, grants.sql, reset-test-db.mjs
+  db/                          # bootstrap.sql (roles, databases, grants), bootstrap.mjs, grants.sql, reset-test-db.mjs, seed-dev.mjs, grant-platform-admin.mjs
   docker/                      # postgres-init.sh (runs bootstrap.sql on the first start of the Compose database)
 test/
   setup/                       # global setup (migrates the *_test DB), env loading, app factory, log capture
   architecture/                # forbidden-patterns, prisma-access (who may inject PrismaService; no test code in src), tenant-registry (composite-FK convention)
-  *.e2e-spec.ts                # health, errors, security, conventions, database, swagger, request id/logging; tenancy-schema, tenancy-guards, tenant-prisma, audit, tenant-onboarding, tenant-isolation; Phase 3: auth-schema, auth-sessions, auth-login, auth-endpoints, auth-me, auth-password, auth-security, invitations, cleanup, route-registry, route-registry
-  support/                     # test-only controllers, TestAuthenticator, tenancy fixtures (Clinic A, Clinic B, user M), db helpers, auth/mail helpers, TestClock, resettable throttler storage
+  *.e2e-spec.ts                # health, errors, security, conventions, database, swagger, request id/logging; tenancy-schema, tenancy-guards, tenant-prisma, audit, tenant-onboarding, tenant-isolation; Phase 3: auth-schema, auth-sessions, auth-login, auth-endpoints, auth-me, auth-password, auth-security, invitations, cleanup, route-registry, cors-credentials, openapi-contract, dev-seed; Phase 4: user-management-schema, members, roles, me-profile, admin, authorization-matrix
+  support/                     # test-only controllers, TestAuthenticator, tenancy fixtures (Clinic A, Clinic B, user M), db helpers, auth/mail helpers, TestClock, resettable throttler storage, route discovery (routes.ts)
 docs/                          # architecture, api-conventions, authorization, database, docker, environment, error-codes, multitenancy, security-privacy, adr/
-plans/                         # child plans (00, 01 and 02 implemented; 03-05 not yet written)
+plans/                         # child plans (00, 01 and 02 implemented; 03 implemented; 04-05 not yet written)
 Dockerfile  docker-compose.yml  .dockerignore  .github/workflows/ci.yml
 ```
 
@@ -626,25 +639,27 @@ Order adjustments vs. the requested outline (with reasons):
 - **Dependencies:** Phase 1.
 - **Key decisions:** tenant-in-session model; global identity with tenant-scoped authorization (one account per human, roles on the membership); RLS deferred with role separation in place; composite FKs mandatory; `users.email` required (patient-portal access will need an email); the patient portal is modelled as `patient_portal_links` plus a separate principal type, not as memberships.
 - **Done when (met):** A query on a tenant-owned model without context throws; cross-tenant reads/writes on branches return 404 in tests; composite FKs reject cross-tenant references at the DB level (tested with raw inserts); onboarding creates tenant + branch + roles + owner atomically and is audited.
-- **Resolved in Phase 3:** the JWT authenticator replaced `DenyAllAuthenticator`, and onboarded owners get credentials through the emailed account-setup link. **Verification gaps recorded at the end of Phase 2:** `docker compose run --rm migrate`, the GitHub Actions run and `npm run db:test:reset` were not executed when Phase 2 was completed.
+- **Resolved in Phase 3:** the JWT authenticator replaced `DenyAllAuthenticator`, and onboarded owners get credentials through the emailed account-setup link. **Verification gaps recorded at the end of Phase 2 (`TODO-LATER L-25`):** `docker compose run --rm migrate`, the GitHub Actions run and `npm run db:test:reset` were not executed when Phase 2 was completed.
 
 ### Phase 3 — Authentication — **COMPLETE** (`plans/02-authentication.md`)
 - **Objectives:** Secure global identity and sessions.
 - **Delivered:** Argon2id hashing with a password policy (10-128 characters, bundled common-password list, not containing the email); access JWT (HS256, 15 min, no tenant/role/permission claims); server-side sessions (14-day idle, 30-day absolute) re-verified on every request by `JwtAuthenticator`; opaque refresh tokens in an httpOnly cookie, rotated on every use with reuse detection (no grace window); `POST /auth/login`, `refresh`, `logout`, `logout-all`, `switch-tenant`; `GET /me`, `/me/memberships`, `/me/sessions`, `DELETE /me/sessions/:id`, `POST /me/password`; forgot/reset password; account setup for onboarded owners; invitations (create, resend, accept for new, pending and existing users; permission `members.invite`); `ThrottlerGuard` as the first global guard (login, refresh, recovery, accept; per-user limit on password change) and account lockout; email through `@nestjs/mail` + `@nestjs/outbox` (queued in the same transaction, delivered after commit with retries); nightly cleanup job; audited auth events; log-hygiene and public-route allow-list tests.
 - **Frontend readiness (follow-up, 2026-11-19):** response schemas for every auth and `/me` endpoint (`dto/auth-response.dto.ts`, `dto/me.dto.ts`, `tenancy/dto/membership.dto.ts`); the committed `docs/openapi.json` with `npm run openapi:export` and a drift test; `npm run db:seed:dev`; `Retry-After` exposed through CORS so browser code can read it; browser-style CORS-with-credentials tests; `docs/frontend-integration.md`.
-- **Deferred (decided in the plan):** `POST /auth/email/verify` (D6), `PATCH /me`, invitation listing/revocation and member administration (Phase 4), patient-portal principals, MFA/SSO, a shared throttle store.
+- **Deferred (decided in the plan):** `POST /auth/email/verify` (D6), `PATCH /me`, invitation listing/revocation and member administration (all delivered in Phase 4), patient-portal principals, MFA/SSO, a shared throttle store.
 - **As-built deviations:** recorded in `plans/02-authentication.md` §19 (the active tenant lives on the session and the token has no `tid`; refresh-token cookie only; mail templates are inline TypeScript; a larger common-password source than planned; emailed tokens are held in the outbox until delivered; `Cache-Control: no-store` on auth responses; an ownership-notice email for existing owners).
 - **Dependencies:** Phase 2; Q3, Q5 (answered), Q6 (still open for production).
 - **Key decisions:** ADR-0011 (own authentication on `@nestjs/jwt` + `argon2`), ADR-0012 (refresh-token cookie), ADR-0013 (mail and outbox).
 - **Done when (met):** every flow is covered by e2e tests, including token reuse, expired and revoked sessions, enumeration-safe responses and lockout; password change/reset revoke sessions; switch-tenant refuses non-members; the Phase 2 tenant routes work end to end with real tokens; no password, token or cookie value appears in verbose logs; no email is sent for a rolled-back transaction.
-- **Not yet verified:** going live needs a production email provider (Q6). The GitHub Actions run with the new variables, the production-build start with `NODE_ENV=production` against a TLS database, and the Docker run of the full sign-in flow with real data were not executed (the Docker images build, migrate and boot, and `argon2` loads in the runtime image).
+- **Not yet verified (`TODO-LATER L-21`, `L-26`):** going live needs a production email provider (Q6). The GitHub Actions run with the new variables, the production-build start with `NODE_ENV=production` against a TLS database, and the Docker run of the full sign-in flow with real data were not executed (the Docker images build, migrate and boot, and `argon2` loads in the runtime image).
 
-### Phase 4 — User Management & Authorization (`plans/03-user-management-and-authorization.md`)
-- **Objectives:** RBAC and member administration within tenants.
-- **Deliverables:** Permission catalog growth (the catalog, role templates, `role_permissions`, `membership_roles`, `PermissionsGuard` and the route-registry test already exist from Phase 2); resource-policy pattern; member listing, role assignment, suspension/removal with last-owner invariant; invitations management; global profile management; platform admin endpoints (tenants, user status; `POST /admin/tenants` calls the Phase 2 onboarding service) and `@PlatformAdmin()`; the full role x endpoint matrix.
+### Phase 4 — User Management & Authorization — **COMPLETE** (`plans/03-user-management-and-authorization.md`)
+- **Objectives:** Member administration within tenants, global profile management, and the platform-admin API.
+- **Delivered:** permissions `members.read` and `members.manage` (migration grants them to existing owner and clinic_admin roles); the pure-function policy pattern (`membership.policy.ts`); `GET /members`, `GET /members/:id`, `PATCH /members/:id` (roles, job title), `POST /members/:id/suspend|reactivate|remove` with the owner-only, self-action and last-owner rules, run in serializable transactions with retry (a suspended or removed member's active clinic is cleared on their sessions); `GET /roles` (with `assignable`), `GET /permissions`; `GET /invitations` and `POST /invitations/:id/revoke`; `PATCH /me`, `POST /me/email` and `POST /auth/email/verify` (`email_change` tokens, all sessions end, old address notified); `@PlatformAdmin()` + `PlatformAdminGuard` (platform role read with the session), `/admin/tenants` (create through onboarding, list, get, status through the lifecycle service) and `/admin/users` (list, get, status with session revocation); `npm run admin:grant` and a platform admin in the dev seed; error codes `LAST_OWNER`, `OWNER_REQUIRED`, `SELF_ACTION_FORBIDDEN`; the role x endpoint matrix test and the fourth route-registry category; ADR-0014 (`@nestjs/authorization` not adopted).
+- **As-built deviations:** recorded in `plans/03-user-management-and-authorization.md` §18.
 - **Dependencies:** Phase 3.
-- **Key decisions:** roles tenant-owned, permissions code-defined; custom role editing deferred; platform admins have no implicit clinical data access.
-- **Done when:** Each default role's permission matrix is tested; every tenant-scoped route declares permissions (enforced by test); permission/role changes apply on the next request; removing a member immediately blocks their access.
+- **Key decisions:** roles tenant-owned, permissions code-defined; custom role editing deferred (`TODO-LATER L-04`); platform admins have no implicit clinical data access; own guards and pure policies instead of `@nestjs/authorization` (ADR-0014).
+- **Done when (met):** each default role's permissions are tested against every tenant-scoped route; role changes, suspension and removal apply on the member's next request; the last active owner cannot be removed, suspended or demoted, including under concurrent requests (tested); platform-admin routes are a tested route category that non-admins cannot reach; a platform admin gets no tenant access from the platform role alone.
+- **Not yet verified:** the GitHub Actions run and the Docker build/migrate with the Phase 4 migrations were not executed; the grant script was run against the development database only with an unknown address (it refused, as designed).
 
 ### Phase 5 — Core Clinic Management APIs (`plans/04-core-clinic-apis.md`)
 - **Objectives:** Daily clinical workflows.
@@ -717,7 +732,7 @@ Plus a **static registry test**: every tenant-owned Prisma model is registered w
 ### 11.6 Architecture guard tests
 - **Exists (Phase 1):** `test/architecture/forbidden-patterns.spec.ts` (no `$queryRawUnsafe`/`$executeRawUnsafe`, no `process` outside config/tests, no `console`).
 - **Exists (Phase 2):** `test/architecture/prisma-access.spec.ts` (modules outside the allow-list do not use the raw `PrismaService`; nothing under `src/` imports test code or `TestAuthenticator`), `test/architecture/tenant-registry.spec.ts` (every `tenantId` model is registered, has `@@unique([tenantId, id])` and composite FKs), `test/route-registry.e2e-spec.ts` (every route is public, tenant-not-required, or tenant-scoped with permissions). `prisma-access.spec.ts` and the route-registry test carry self-tests proving their checks can fail.
-- **Later:** platform-admin routes join the route-registry categories in Phase 4.
+- **Exists (Phase 4):** platform-admin routes are the fourth route-registry category (pinned list; `/admin` paths are exactly the `@PlatformAdmin()` routes); `test/authorization-matrix.e2e-spec.ts` pins every tenant-scoped route with its permissions and checks all five default roles.
 
 ### 11.7 Security testing
 Injection payloads in search/filter params, oversized payloads, mass-assignment attempts (extra fields like `role`, `tenantId`, `status`), CORS behavior, rate-limit behavior, error responses free of stack traces/SQL, logs free of PHI (assert on captured logs for clinical routes), dependency audit.
@@ -734,10 +749,10 @@ Kept in `docs/`, short and maintained alongside code (a PR changing behavior upd
 | Document | Contents |
 |---|---|
 | `docs/architecture.md` | Module map, request lifecycle (guards order), key decisions. **Exists** (Phase 1 content). |
-| `docs/adr/NNNN-*.md` | Architecture Decision Records (one page each). **Exist:** 0001 Prisma version, 0002 TypeScript strictness (amended in Phase 2), 0003 database roles, 0004 request ids and Observe, 0005 error envelope, 0006 lint and guards, 0007 Docker, 0008 tenant context, 0009 composite foreign keys, 0010 RLS deferred. **Later:** token strategy, etc. |
+| `docs/adr/NNNN-*.md` | Architecture Decision Records (one page each). **Exist:** 0001 Prisma version, 0002 TypeScript strictness (amended in Phase 2), 0003 database roles, 0004 request ids and Observe, 0005 error envelope, 0006 lint and guards, 0007 Docker, 0008 tenant context, 0009 composite foreign keys, 0010 RLS deferred, 0011 authentication without `@nestjs/authentication`, 0012 refresh-token cookie, 0013 mail and outbox, 0014 authorization on our own guards, `@nestjs/authorization` not adopted (plans/03 D10). |
 | `docs/multitenancy.md` | Tenant model, context propagation, isolation layers, how to add a tenant-owned model safely (checklist). **Exists** (Phase 2). |
 | `docs/authentication.md` | Token/session lifecycle with sequence diagrams (Mermaid): login, refresh rotation, reuse detection, switch tenant, password reset. |
-| `docs/authorization.md` | Permission catalog, default role matrix, policy pattern. **Exists** (Phase 2 catalog; policy pattern arrives with Phase 4/5). |
+| `docs/authorization.md` | Permission catalog, default role matrix, policy pattern. **Exists** (catalog, role matrix, route categories, the record-level policy pattern since Phase 4). |
 | `docs/database.md` | Roles, Prisma layout, migrations and test database (**exists**); later also conventions (§6), ERD (Mermaid, generated from Prisma schema), global vs tenant-owned tables, retention per table. |
 | `docs/api-conventions.md` | §7 in reference form. **Exists** (Phase 1 content). |
 | `docs/error-codes.md` | Stable error code catalog. **Exists.** |
@@ -753,19 +768,19 @@ Kept in `docs/`, short and maintained alongside code (a PR changing behavior upd
 
 ## 13. Required vs Future Enhancements
 
-| Required (Phases 1–7) | Future enhancements |
+| Required (Phases 1–7) | Future enhancements (each is in `later.md`) |
 |---|---|
-| Shared-schema tenancy with three-layer isolation | PostgreSQL RLS (pending Phase 7 spike) |
-| Default roles per tenant, code-defined permissions | Tenant-defined custom roles API |
-| Platform-admin tenant provisioning | Self-service clinic signup |
-| Email/password auth, sessions, refresh rotation | MFA (TOTP) — strongly recommended for owners/admins soon after launch; SSO |
-| Email notifications | SMS reminders (provider TBD), push |
-| Per-tenant patient records | Patient portal / patient login; duplicate-patient merge |
-| Membership-level access across all branches | Branch-restricted memberships |
-| Offset/cursor pagination, trigram search | Full-text search engine (only if Postgres proves insufficient) |
-| Audit logs | Tamper-evident (hash-chained) audit logs |
-| In-process jobs with outbox | Redis (shared rate-limit store, caching) and BullMQ queues, only when volume requires; the Docker/config structure already allows adding them without redesign (§2.1) |
-| Basic reports | Analytics, PhilHealth claims integration, lab/HL7/FHIR integrations |
+| Shared-schema tenancy with three-layer isolation | PostgreSQL RLS (pending Phase 7 spike; `TODO-LATER L-13`) |
+| Default roles per tenant, code-defined permissions | Tenant-defined custom roles API (`TODO-LATER L-04`) |
+| Platform-admin tenant provisioning | Self-service clinic signup (`TODO-LATER L-05`) |
+| Email/password auth, sessions, refresh rotation | MFA (TOTP) — strongly recommended for owners/admins soon after launch; SSO (`TODO-LATER L-06`) |
+| Email notifications | SMS reminders (provider TBD), push (`TODO-LATER L-11`) |
+| Per-tenant patient records | Patient portal / patient login; duplicate-patient merge (`TODO-LATER L-07`, `L-09`) |
+| Membership-level access across all branches | Branch-restricted memberships (`TODO-LATER L-08`) |
+| Offset/cursor pagination, trigram search | Full-text search engine (only if Postgres proves insufficient; `TODO-LATER L-20`) |
+| Audit logs | Tamper-evident (hash-chained) audit logs (`TODO-LATER L-15`) |
+| In-process jobs with outbox | Redis (shared rate-limit store, caching) and BullMQ queues, only when volume requires; the Docker/config structure already allows adding them without redesign (§2.1; `TODO-LATER L-18`, `L-19`) |
+| Basic reports | Analytics, PhilHealth claims integration, lab/HL7/FHIR integrations (`TODO-LATER L-12`) |
 
 ---
 
@@ -795,7 +810,7 @@ Kept in `docs/`, short and maintained alongside code (a PR changing behavior upd
 3. ~~**Onboarding and registration.**~~ **Resolved (Phase 3, plans/02 D3):** platform-admin-provisioned tenants and invitation-only staff accounts; public self-registration is not implemented.
 4. **Hosting and data location.** *Partly answered:* the working assumption is a container host such as AWS EC2 with a managed PostgreSQL such as AWS RDS, but nothing is provisioned or committed. Still needed before Phase 7: confirm provider, region, backups/PITR, secret management, and cross-border data transfer considerations. The image and configuration already work with any externally supplied `DATABASE_URL`.
 5. ~~**Refresh token transport.**~~ **Resolved (Phase 3, ADR-0012):** the frontend and API share a site, so the refresh token is an httpOnly cookie. If that ever changes, the token would move to the request/response body (the rest of the design is unchanged).
-6. **Email and SMS providers.** *Partly answered:* email goes through `@nestjs/mail` and the outbox; `MAIL_TRANSPORT=smtp` (SMTP via `SMTP_URL`) is the only production transport wired today (the package's HTTP provider transports are not wired). **Still needed before go-live:** which transactional email provider and sender domain. Is SMS required at launch (likely valuable for older patients' reminders)?
+6. **Email and SMS providers.** *Partly answered:* email goes through `@nestjs/mail` and the outbox; `MAIL_TRANSPORT=smtp` (SMTP via `SMTP_URL`) is the only production transport wired today (the package's HTTP provider transports are not wired). **Still needed before go-live (`TODO-LATER L-21`):** which transactional email provider and sender domain. Is SMS required at launch (likely valuable for older patients' reminders)? SMS and push are `TODO-LATER L-11`.
 7. **Retention periods.** What retention periods apply to medical, financial, and audit records? (Needs clinic/legal input.)
 8. **Domain rules.** Need clinician/clinic-owner input on prescription requirements, ICD-10 usage, Senior Citizen/PWD discount handling, PhilHealth needs, and appointment rules (walk-ins, slot lengths).
 9. **Doctors without accounts.** Must the system record practitioners who never log in (e.g., visiting doctors)? Current design assumes every practitioner is a member user.

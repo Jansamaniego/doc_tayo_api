@@ -8,6 +8,8 @@ import {
 import {
   AccountSetupMail,
   ClinicOwnerMail,
+  EmailChangedMail,
+  EmailChangeMail,
   InvitationMail,
   PasswordChangedMail,
   PasswordResetMail,
@@ -30,6 +32,8 @@ export class MailOutboxHandler {
     private readonly accountSetup: AccountSetupMail,
     private readonly clinicOwner: ClinicOwnerMail,
     private readonly invitation: InvitationMail,
+    private readonly emailChange: EmailChangeMail,
+    private readonly emailChanged: EmailChangedMail,
   ) {}
 
   @OnOutboxMessage('mail.password_reset', { consumer: 'mail-password-reset' })
@@ -60,6 +64,19 @@ export class MailOutboxHandler {
   @OnOutboxMessage('mail.invitation', { consumer: 'mail-invitation' })
   invite(p: MailPayloads['invitation'], ctx: OutboxHandlerContext) {
     return this.send(InvitationMail, p.to, p, ctx);
+  }
+
+  @OnOutboxMessage('mail.email_change', { consumer: 'mail-email-change' })
+  changeEmail(p: MailPayloads['email_change'], ctx: OutboxHandlerContext) {
+    return this.send(EmailChangeMail, p.to, p, ctx);
+  }
+
+  @OnOutboxMessage('mail.email_changed', { consumer: 'mail-email-changed' })
+  emailChangedNotice(
+    p: MailPayloads['email_changed'],
+    ctx: OutboxHandlerContext,
+  ) {
+    return this.send(EmailChangedMail, p.to, p, ctx);
   }
 
   private async send<T>(

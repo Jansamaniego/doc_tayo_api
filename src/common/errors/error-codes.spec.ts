@@ -3,6 +3,18 @@ import { ERROR_CODES, FIELD_ERROR_CODES } from './error-codes.js';
 
 const doc = readFileSync('docs/error-codes.md', 'utf8');
 
+describe('Phase 4 member-administration codes (plans/03 §9)', () => {
+  it.each([
+    ['LAST_OWNER', 409],
+    ['OWNER_REQUIRED', 403],
+    ['SELF_ACTION_FORBIDDEN', 403],
+  ])('%s answers %i', (code, status) => {
+    expect(
+      (ERROR_CODES as Record<string, { status: number }>)[code]?.status,
+    ).toBe(status);
+  });
+});
+
 describe('docs/error-codes.md', () => {
   it.each(Object.keys(ERROR_CODES))('documents error code %s', (code) => {
     expect(doc).toContain(`\`${code}\``);

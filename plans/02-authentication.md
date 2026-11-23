@@ -78,10 +78,10 @@ Replace the fail-closed `DenyAllAuthenticator` with real, secure authentication,
 | `POST /auth/email/verify` | When something produces verification tokens: email change (Phase 4) or self-registration (future). See D6. |
 | Member listing, role assignment, membership suspension/removal, invitation listing/revocation | 4 |
 | Platform-admin endpoints (`POST /admin/tenants`, user status) | 4 |
-| Public self-registration | Future (Q3) |
-| MFA (TOTP), SSO | Future (Q10) |
-| Patient-portal principals | Later phase. Phase 3 only adds the principal-type claim (`staff`). |
-| Shared rate-limit store (Redis) | Only when scaled out |
+| Public self-registration | `TODO-LATER L-05` (Q3) |
+| MFA (TOTP), SSO | `TODO-LATER L-06` |
+| Patient-portal principals | `TODO-LATER L-07`. Phase 3 only adds the principal-type claim (`staff`). |
+| Shared rate-limit store (Redis) | `TODO-LATER L-18`: only when scaled out |
 
 ---
 
@@ -483,7 +483,7 @@ All database behavior is tested against the real `doc_tayo_test` PostgreSQL. New
 
 ## 16. Decisions (`REQUIRES APPROVAL`)
 
-- **D1 — Build on the existing seam with `@nestjs/jwt` + `argon2`; do not adopt `@nestjs/authentication` (0.1.6).** *Recommended: approve.* Per its docs it registers its own global guard and its own `@Public()`, which would duplicate ours and bypass the `AuthGuard` → `TenantGuard` → `PermissionsGuard` chain. It hashes with scrypt, not the Argon2id the master plan specifies. Its sessions are cookie-first, and it requires implementing six store interfaces. The pieces we need (rotation, reuse detection, revocation) are small and fully tested here. Revisit when it reaches 1.0, especially for MFA/OIDC.
+- **D1 — Build on the existing seam with `@nestjs/jwt` + `argon2`; do not adopt `@nestjs/authentication` (0.1.6).** *Recommended: approve.* Per its docs it registers its own global guard and its own `@Public()`, which would duplicate ours and bypass the `AuthGuard` → `TenantGuard` → `PermissionsGuard` chain. It hashes with scrypt, not the Argon2id the master plan specifies. Its sessions are cookie-first, and it requires implementing six store interfaces. The pieces we need (rotation, reuse detection, revocation) are small and fully tested here. Revisit when it reaches 1.0, especially for MFA/OIDC (`TODO-LATER L-23`).
 - **D2 — Refresh token transport (master plan Q5).** *Recommended: httpOnly cookie,* if the frontend will be served from the same site as the API. Otherwise the token goes in the body. **Your input needed: will the frontend and API share a domain (e.g. `app.` and `api.doctayo.ph`)?**
 - **D3 — Registration (Q3): invitation-only; no public sign-up.** Tenants are provisioned through onboarding (platform admin). *Recommended: approve.*
 - **D4 — Email via `@nestjs/mail` + `@nestjs/outbox`, pinned exactly.** Both are 0.x. *Recommended: approve,* because they are first-party (AGENTS.md), match the master plan's outbox design, and are confined to `modules/mail`. Fallback if the M1 spike fails: our own small `outbox_messages` table polled by `@nestjs/schedule`. The **production provider (Q6) is still open**: Phase 3 can be implemented and tested without it, but cannot go live without it.
@@ -550,7 +550,7 @@ Implemented on 2026-11-19. Verified with: `npx tsc --noEmit`, `oxlint --type-awa
 | 11 | `TenantGuard` unchanged except rejecting non-staff principals | The access rule moved to `tenancy/tenant-access.ts` (`tenantAccessError`) and is used by `TenantGuard` and switch-tenant. No runtime non-staff check was added because `Principal.type` can only be `staff`. | One rule in one place, so switch-tenant and the guard cannot drift. The check is added with the first non-staff principal. |
 | 12 | `UserMembershipsService` not planned | Added in `modules/tenancy` (unscoped, global identity data) for the login response and `GET /me/memberships` | Shared by `auth` and `users`. |
 | 13 | `POST /auth/refresh` accepts request metadata | `RefreshService.rotate(token)` takes the token only; user agent and IP are recorded at login only | Not required by the plan. (An earlier build kept an unused `meta` parameter; it was removed in the code-organisation pass below.) |
-| 14 | Refresh-token body mode as a switchable alternative | Not built; `AUTH_REFRESH_COOKIE` does not exist | D2 chose the cookie. Moving to the body later changes `AuthController` and `AuthCookieService` only. |
+| 14 | Refresh-token body mode as a switchable alternative | Not built; `AUTH_REFRESH_COOKIE` does not exist | D2 chose the cookie. Moving to the body later changes `AuthController` and `AuthCookieService` only (`TODO-LATER L-22`). |
 | 15 | `ThrottlerGuard` on health | Health is `@SkipThrottle({ default: true })` | Probes must never be rate limited. |
 
 ### Follow-up: frontend readiness (after the milestones)
@@ -568,7 +568,7 @@ Added once the first frontend integration was planned; none of it changes the de
 
 - `modules/auth/` is grouped into `session/`, `password/` and `flows/` (see the tree in §12); `lockout.ts` and `password-validation.ts` were merged into `login.service.ts` and `password/password-policy.ts`; `auth-throttle.ts` is now `throttle.ts`.
 - Object arguments: `SessionService.create/revoke/revokeAllForUser` take `(db, { ... })` with the transaction handle first and **required**; `AccessTokenService.sign`, `SessionService.findActive`, `LoginService.login`, `PasswordChangeService.change`, `PasswordRecoveryService.reset`, `AccountSetupService.setup`, `InvitationAcceptanceService.accept` and `UserTokenService.issue` take one object. `SwitchTenantService.switch({ tenantId })` reads the user and session from `RequestContext`.
-- `UserTokenService` derives the TTL from the token type and gains `redeem()` (find, policy, consume), which `reset` and `setup` share; `find`/`consume` are private. `AuditService.recordAccountEvent()` replaces nine repeated user-as-actor audit blocks. `PrismaTransaction` (in `prisma.service.ts`) names the transaction client type.
+- `UserTokenService` derives the TTL from the token type and gains `redeem()` (find, policy, consume), which `reset` and `setup` share; `findRedeemableToken`/`markTokenUsed` are private. `AuditService.recordAccountEvent()` replaces nine repeated user-as-actor audit blocks. `PrismaTransaction` (in `prisma.service.ts`) names the transaction client type.
 
 ### Test files
 
@@ -577,6 +577,6 @@ Added once the first frontend integration was planned; none of it changes the de
 ### Known limits (not bugs)
 
 - Throttle counters are in memory: they reset on restart and are per process (D8, single instance).
-- A `forgot` request for an existing account does slightly more work than one for an unknown account (a transaction); this is not equalised.
+- A `forgot` request for an existing account does slightly more work than one for an unknown account (a transaction); this is not equalised (`TODO-LATER L-16`).
 - Without a production email provider (Q6) the system cannot go live: only SMTP is wired.
 - `GET /me` reports permissions in the active tenant only when the membership is currently active; the access token itself never carries them.

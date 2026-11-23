@@ -5,6 +5,7 @@ import { AUTHENTICATOR } from '../../common/auth/authenticator.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { MailModule } from '../mail/mail.module.js';
 import { AccountSetupService } from './flows/account-setup.service.js';
+import { EmailChangeService } from './flows/email-change.service.js';
 import { PasswordChangeService } from './flows/password-change.service.js';
 import { PasswordRecoveryService } from './flows/password-recovery.service.js';
 import { UserTokenService } from './flows/user-token.service.js';
@@ -61,6 +62,7 @@ import { SessionService } from './session/session.service.js';
     PasswordRecoveryService,
     AccountSetupService,
     PasswordChangeService,
+    EmailChangeService,
     InvitationAcceptanceService,
     AccessTokenService,
     SessionService,
@@ -75,6 +77,7 @@ import { SessionService } from './session/session.service.js';
     PasswordHasher,
     UserTokenService,
     PasswordChangeService,
+    EmailChangeService,
     JwtModule,
   ],
 })

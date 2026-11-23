@@ -25,7 +25,7 @@ export class AuthCookieService {
     private readonly cors: ConfigType<typeof corsConfig>,
   ) {}
 
-  private options(): CookieOptions {
+  private cookieOptions(): CookieOptions {
     return {
       httpOnly: true,
       secure: this.auth.cookieSecure,
@@ -34,29 +34,38 @@ export class AuthCookieService {
     };
   }
 
-  set(res: Response, refreshToken: string, absoluteExpiresAt: Date): void {
+  setRefreshCookie(
+    response: Response,
+    refreshToken: string,
+    absoluteExpiresAt: Date,
+  ): void {
     const maxAge = Math.max(
       0,
       absoluteExpiresAt.getTime() - this.clock.now().getTime(),
     );
-    res.cookie(REFRESH_COOKIE, refreshToken, { ...this.options(), maxAge });
+    response.cookie(REFRESH_COOKIE, refreshToken, {
+      ...this.cookieOptions(),
+      maxAge,
+    });
   }
 
-  clear(res: Response): void {
-    res.clearCookie(REFRESH_COOKIE, this.options());
+  clearRefreshCookie(response: Response): void {
+    response.clearCookie(REFRESH_COOKIE, this.cookieOptions());
   }
 
-  read(req: Request): string | undefined {
-    const value = (req.cookies as Record<string, unknown> | undefined)?.[
-      REFRESH_COOKIE
-    ];
-    return typeof value === 'string' && value ? value : undefined;
+  readRefreshCookie(request: Request): string | undefined {
+    const cookieValue = (
+      request.cookies as Record<string, unknown> | undefined
+    )?.[REFRESH_COOKIE];
+    return typeof cookieValue === 'string' && cookieValue
+      ? cookieValue
+      : undefined;
   }
 
   /** Refuses a request whose Origin is missing or not an allowed origin. */
-  assertAllowedOrigin(req: Request): void {
-    const origin = req.headers.origin;
-    if (!origin || !this.cors.allowedOrigins.includes(origin)) {
+  assertAllowedOrigin(request: Request): void {
+    const requestOrigin = request.headers.origin;
+    if (!requestOrigin || !this.cors.allowedOrigins.includes(requestOrigin)) {
       throw new DomainError('FORBIDDEN');
     }
   }

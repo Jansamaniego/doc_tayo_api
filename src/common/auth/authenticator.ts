@@ -10,6 +10,8 @@ export interface Principal {
   type: PrincipalType;
   /** Tenant the credential selects, or null when none is selected yet. */
   activeTenantId: string | null;
+  /** Platform operator (`users.platform_role`); grants nothing on tenant routes. */
+  platformAdmin: boolean;
 }
 
 /**

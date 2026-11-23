@@ -41,6 +41,8 @@ Never edit an applied migration. In Docker, `docker compose run` reuses the exis
 
 `20261119000000_authentication` (Phase 3) adds the credential columns on `users`; `sessions`, `refresh_tokens`, `user_tokens` and `invitations` (with its partial unique index: one open invitation per email per tenant); the `members.invite` permission and its grant to existing owner/clinic_admin roles; and the `nest_outbox` schema used by `@nestjs/outbox` (SQL from `npx @nestjs/outbox sql`, package 0.1.4) with `GRANT`s and default privileges for the runtime role. The outbox store runs with `migrate: false`; a package upgrade that needs a newer schema version adds its SQL in a new migration.
 
+`20261123000000_user_management` (Phase 4) adds the `email_change` token type and `user_tokens.new_email` (check constraint: set exactly for `email_change` tokens, compared as text because a new enum value cannot be used in the transaction that adds it), and the `members.read` and `members.manage` permissions with their grant to existing owner/clinic_admin roles. `20261123000100_email_changed_session_reason` adds the `email_changed` session revocation reason.
+
 Conventions in force: snake_case plural tables, UUIDv7 ids generated **by the client** (`@default(uuid(7))`; raw SQL inserts must supply ids), `timestamptz` timestamps with a database default, composite `(tenant_id, id)` keys for every tenant-owned table, `onDelete: Restrict` everywhere. See `docs/multitenancy.md`.
 
 ## Test database

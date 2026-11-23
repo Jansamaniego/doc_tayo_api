@@ -50,8 +50,11 @@ Every non-2xx response uses one shape:
 | `ACCESS_TOKEN_EXPIRED` | 401 | Your session needs to be refreshed. |
 | `TOKEN_INVALID` | 400 | This link is invalid or has expired. Please request a new one. |
 | `ROLE_NOT_ASSIGNABLE` | 422 | This role cannot be given through an invitation. |
+| `LAST_OWNER` | 409 | A clinic must always keep at least one active owner. |
+| `OWNER_REQUIRED` | 403 | Only an owner can change owners or the owner role. |
+| `SELF_ACTION_FORBIDDEN` | 403 | You cannot change your own membership this way. |
 
-`INVALID_CREDENTIALS` is the single answer for an unknown email, a wrong password, and a `pending` or `deactivated` account, so responses never reveal which accounts exist. `ACCESS_TOKEN_EXPIRED` tells the client to call `POST /auth/refresh`; every other token failure is `UNAUTHENTICATED`. `TOKEN_INVALID` covers every emailed-link failure (unknown, expired, used, revoked or replaced token).
+`INVALID_CREDENTIALS` is the single answer for an unknown email, a wrong password, and a `pending` or `deactivated` account, so responses never reveal which accounts exist. `ACCESS_TOKEN_EXPIRED` tells the client to call `POST /auth/refresh`; every other token failure is `UNAUTHENTICATED`. `TOKEN_INVALID` covers every emailed-link failure (unknown, expired, used, revoked or replaced token). `LAST_OWNER`, `OWNER_REQUIRED` and `SELF_ACTION_FORBIDDEN` come from member administration (`/members`): a change that would leave no active owner, a non-owner touching the owner role or an owner's membership, and acting on your own membership.
 
 ## Reserved codes
 

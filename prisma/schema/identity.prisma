@@ -29,6 +29,7 @@ enum SessionRevokedReason {
   refresh_reuse
   user_deactivated
   admin
+  email_changed
 
   @@map("session_revoked_reason")
 }
@@ -36,6 +37,7 @@ enum SessionRevokedReason {
 enum UserTokenType {
   password_reset
   account_setup
+  email_change
 
   @@map("user_token_type")
 }
@@ -114,6 +116,8 @@ model UserToken {
   tokenHash String        @unique @map("token_hash")
   expiresAt DateTime      @map("expires_at") @db.Timestamptz(6)
   usedAt    DateTime?     @map("used_at") @db.Timestamptz(6)
+  /// Only for `email_change`: the address being verified (check constraint in the migration).
+  newEmail  String?       @map("new_email")
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 

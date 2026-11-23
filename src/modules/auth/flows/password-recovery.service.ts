@@ -25,7 +25,7 @@ export class PasswordRecoveryService {
    * Never reveals whether the email has an account: the caller always answers
    * 202. Only an `active` user gets a token and an email.
    */
-  async forgot(rawEmail: string): Promise<void> {
+  async requestPasswordReset(rawEmail: string): Promise<void> {
     const user = await this.prisma.user.findUnique({
       where: { email: normalizeEmail(rawEmail) },
       select: { id: true, email: true, status: true },

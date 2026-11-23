@@ -5,10 +5,13 @@ import {
   Get,
   HttpCode,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiAcceptedResponse,
+  ApiBadRequestResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -17,13 +20,17 @@ import {
 } from '@nestjs/swagger';
 import { TenantNotRequired } from '../../common/decorators/tenant-not-required.decorator.js';
 import { UserThrottleGuard } from '../../common/guards/user-throttle.guard.js';
+import { AcceptedEnvelope } from '../auth/dto/auth-response.dto.js';
+import { EmailChangeService } from '../auth/flows/email-change.service.js';
 import { PasswordChangeService } from '../auth/flows/password-change.service.js';
 import { MembershipListEnvelope } from '../tenancy/dto/membership.dto.js';
 import {
+  ChangeEmailDto,
   ChangePasswordDto,
   MeProfileEnvelope,
   SessionIdParams,
   SessionListEnvelope,
+  UpdateProfileDto,
 } from './dto/me.dto.js';
 import { MeService } from './me.service.js';
 
@@ -35,6 +42,7 @@ export class MeController {
   constructor(
     private readonly me: MeService,
     private readonly passwordChange: PasswordChangeService,
+    private readonly emailChange: EmailChangeService,
   ) {}
 
   @Get()
@@ -44,7 +52,32 @@ export class MeController {
       'The profile, the active clinic and the permissions held there.',
   })
   async get() {
-    return { data: await this.me.profile() };
+    return { data: await this.me.getProfile() };
+  }
+
+  @Patch()
+  @ApiOkResponse({
+    type: MeProfileEnvelope,
+    description: 'The updated profile.',
+  })
+  async update(@Body() dto: UpdateProfileDto) {
+    return { data: await this.me.updateProfile(dto) };
+  }
+
+  @Post('email')
+  @HttpCode(202)
+  @UseGuards(UserThrottleGuard)
+  @ApiAcceptedResponse({
+    type: AcceptedEnvelope,
+    description:
+      'Always 202 when the password is right: a link goes to the new address if it is free (no enumeration).',
+  })
+  @ApiBadRequestResponse({
+    description: 'VALIDATION_FAILED (PASSWORD_INCORRECT on currentPassword)',
+  })
+  async changeEmail(@Body() dto: ChangeEmailDto) {
+    await this.emailChange.request(dto);
+    return { data: { accepted: true } };
   }
 
   @Post('password')

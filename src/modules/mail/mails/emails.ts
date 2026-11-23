@@ -64,6 +64,51 @@ export class PasswordChangedMail
 }
 
 @Injectable()
+export class EmailChangeMail
+  extends LinkingMail
+  implements Mailable<MailPayloads['email_change']>
+{
+  render({ token }: MailPayloads['email_change']) {
+    return {
+      subject: 'Confirm your new DocTayo email address',
+      html: layout(
+        'Confirm your new email address',
+        html`<p>
+            Someone asked to use this address for a DocTayo account. If it was
+            you, confirm it below. This link works once and expires in 30
+            minutes.
+          </p>
+          ${linkButton(this.link('/verify-email', token), 'Confirm my email')}
+          <p>If you did not ask for this, you can ignore this email.</p>`,
+      ),
+    };
+  }
+}
+
+@Injectable()
+export class EmailChangedMail
+  extends LinkingMail
+  implements Mailable<MailPayloads['email_changed']>
+{
+  render() {
+    return {
+      subject: 'Your DocTayo email address was changed',
+      html: layout(
+        'Your email address was changed',
+        html`<p>
+            The email address of your DocTayo account was just changed, and you
+            were signed out everywhere. This address no longer signs in.
+          </p>
+          <p>
+            If this was not you, contact your clinic administrator right away.
+          </p>`,
+        'You are receiving this because of a security change on your account.',
+      ),
+    };
+  }
+}
+
+@Injectable()
 export class AccountSetupMail
   extends LinkingMail
   implements Mailable<MailPayloads['account_setup']>

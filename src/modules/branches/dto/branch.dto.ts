@@ -18,6 +18,7 @@ import {
 } from '../../../common/dto/pagination.js';
 import { IsTimeZone } from '../../../common/validation/is-time-zone.decorator.js';
 import { Trim } from '../../../common/validation/trim.js';
+import { PageMetaResponse } from '../../../common/dto/page-meta.dto.js';
 
 export class BranchIdParams {
   @IsUUID() branchId!: string;
@@ -154,29 +155,22 @@ export class BranchEnvelope {
   @ApiProperty({ type: BranchResponse }) data!: BranchResponse;
 }
 
-export class PageMetaResponse {
-  @ApiProperty() page!: number;
-  @ApiProperty() pageSize!: number;
-  @ApiProperty() totalItems!: number;
-  @ApiProperty() totalPages!: number;
-}
-
 export class BranchListEnvelope {
   @ApiProperty({ type: [BranchResponse] }) data!: BranchResponse[];
   @ApiProperty({ type: PageMetaResponse }) meta!: PageMetaResponse;
 }
 
 /** Explicit mapping: never return the Prisma entity (it carries tenantId). */
-export function toBranchResponse(row: BranchResponse): BranchResponse {
+export function toBranchResponse(branchRow: BranchResponse): BranchResponse {
   return {
-    id: row.id,
-    name: row.name,
-    addressLine: row.addressLine,
-    city: row.city,
-    province: row.province,
-    timezone: row.timezone,
-    isActive: row.isActive,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    id: branchRow.id,
+    name: branchRow.name,
+    addressLine: branchRow.addressLine,
+    city: branchRow.city,
+    province: branchRow.province,
+    timezone: branchRow.timezone,
+    isActive: branchRow.isActive,
+    createdAt: branchRow.createdAt,
+    updatedAt: branchRow.updatedAt,
   };
 }

@@ -19,8 +19,8 @@ const LIMIT = 5;
  * Route-level limit PER USER (5 attempts per 15 minutes), counted in the same
  * store as the global throttler. It must run AFTER AuthGuard, so it is applied
  * with @UseGuards on the route (global guards run first). Used for
- * POST /me/password, where the abusive caller is a signed-in user guessing the
- * current password.
+ * POST /me/password and POST /me/email, where the abusive caller is a
+ * signed-in user guessing the current password.
  */
 @Injectable()
 export class UserThrottleGuard implements CanActivate {

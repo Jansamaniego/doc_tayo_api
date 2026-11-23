@@ -15,7 +15,7 @@ const UNSCOPED_ALLOWED = new Set([
   'users',
   'mail',
   'maintenance',
-  // later phases: admin
+  'admin',
 ]);
 
 interface SourceFile {

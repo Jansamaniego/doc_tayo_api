@@ -694,4 +694,138 @@ describe('invitations (real PostgreSQL)', () => {
       expect(res.body.error.code).toBe('RATE_LIMITED');
     });
   });
+
+  describe('GET /invitations (Phase 4)', () => {
+    const list = (token: string, query = '') =>
+      http()
+        .get(`${API}/invitations${query}`)
+        .set('Authorization', `Bearer ${token}`);
+
+    it('lists pending ones by default with role and inviter; never a token or hash', async () => {
+      await inviteAs('p1@example.com');
+      await inviteAs('p2@example.com', 'nurse');
+      const res = await list(await signIn('a-admin@example.com')).expect(200);
+      expect(
+        res.body.data.map((i: { email: string }) => i.email).sort(),
+      ).toEqual(['p1@example.com', 'p2@example.com']);
+      const nurse = res.body.data.find(
+        (i: { email: string }) => i.email === 'p2@example.com',
+      );
+      expect(nurse).toMatchObject({
+        status: 'pending',
+        role: { id: a.roleIds.nurse, key: 'nurse', name: 'Nurse' },
+        invitedBy: {
+          membershipId: a.members['a-owner@example.com']!.membershipId,
+          fullName: expect.any(String),
+        },
+        acceptedAt: null,
+        revokedAt: null,
+      });
+      expect(res.body.meta).toMatchObject({ page: 1, totalItems: 2 });
+      const text = JSON.stringify(res.body);
+      expect(text).not.toMatch(/tokenHash|"token"/);
+    });
+
+    it('filters by accepted, revoked and expired', async () => {
+      const accepted = await inviteAs('acc@example.com');
+      await accept({
+        token: accepted.token,
+        fullName: 'Acc',
+        newPassword: NEW_PASSWORD,
+      }).expect(204);
+      const revoked = await inviteAs('rev@example.com');
+      await http()
+        .post(`${API}/invitations/${revoked.id}/revoke`)
+        .set('Authorization', `Bearer ${revoked.admin}`)
+        .expect(204);
+      await inviteAs('exp@example.com');
+      clock.advance(8 * DAY);
+      await inviteAs('fresh@example.com');
+
+      const token = await signIn('a-owner@example.com');
+      const emails = async (status: string) =>
+        (await list(token, `?status=${status}`).expect(200)).body.data.map(
+          (i: { email: string }) => i.email,
+        );
+      expect(await emails('accepted')).toEqual(['acc@example.com']);
+      expect(await emails('revoked')).toEqual(['rev@example.com']);
+      expect(await emails('expired')).toEqual(['exp@example.com']);
+      expect(await emails('pending')).toEqual(['fresh@example.com']);
+      await list(token, '?status=open').expect(400);
+    });
+
+    it('never shows another clinic’s invitations', async () => {
+      await inviteAs('mine@example.com');
+      const res = await list(await signIn('b-owner@example.com')).expect(200);
+      expect(res.body.data).toEqual([]);
+    });
+
+    it('needs members.read', async () => {
+      await list(await signIn('a-recep@example.com')).expect(403);
+    });
+  });
+
+  describe('POST /invitations/:id/revoke (Phase 4)', () => {
+    const revoke = (token: string, invitationId: string) =>
+      http()
+        .post(`${API}/invitations/${invitationId}/revoke`)
+        .set('Authorization', `Bearer ${token}`);
+
+    it('revokes: the emailed link then fails, audited, and the email can be invited again', async () => {
+      const { id, token, admin } = await inviteAs('rv@example.com');
+      await revoke(admin, id).expect(204);
+      const res = await accept({
+        token,
+        fullName: 'R',
+        newPassword: NEW_PASSWORD,
+      }).expect(400);
+      expect(res.body.error.code).toBe('TOKEN_INVALID');
+      const audit = await owner.auditLog.findFirst({
+        where: { action: 'invitation.revoked', entityId: id },
+      });
+      expect(audit).toMatchObject({
+        entityType: 'invitation',
+        actorMembershipId: a.members['a-owner@example.com']!.membershipId,
+      });
+      await invite(admin, {
+        email: 'rv@example.com',
+        roleId: a.roleIds.doctor,
+      }).expect(201);
+    });
+
+    it('an expired invitation can be revoked (it frees the address for a new one)', async () => {
+      const { id } = await inviteAs('old@example.com');
+      clock.advance(8 * DAY); // the access token expired too: sign in again
+      await revoke(await signIn('a-owner@example.com'), id).expect(204);
+    });
+
+    it('accepted or already revoked: 409; another clinic’s or unknown: 404', async () => {
+      const accepted = await inviteAs('done@example.com');
+      await accept({
+        token: accepted.token,
+        fullName: 'D',
+        newPassword: NEW_PASSWORD,
+      }).expect(204);
+      expect(
+        (await revoke(accepted.admin, accepted.id).expect(409)).body.error.code,
+      ).toBe('CONFLICT');
+      const second = await inviteAs('twice@example.com');
+      await revoke(second.admin, second.id).expect(204);
+      await revoke(second.admin, second.id).expect(409);
+
+      expect(
+        (
+          await revoke(await signIn('b-owner@example.com'), second.id).expect(
+            404,
+          )
+        ).body.error.code,
+      ).toBe('NOT_FOUND');
+      await revoke(second.admin, MISSING).expect(404);
+    });
+
+    it('needs members.invite', async () => {
+      const { id } = await inviteAs('x@example.com');
+      await revoke(await signIn('a-recep@example.com'), id).expect(403);
+    });
+  });
 });

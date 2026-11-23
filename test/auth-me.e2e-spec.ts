@@ -102,6 +102,8 @@ describe('current user: /me, memberships and sessions (real PostgreSQL)', () => 
         'branches.manage',
         'branches.read',
         'members.invite',
+        'members.manage',
+        'members.read',
         'tenant.read',
         'tenant.settings.manage',
       ]);

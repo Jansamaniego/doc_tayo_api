@@ -16,10 +16,11 @@ export type UserTokenDb = Pick<PrismaClient, 'userToken'>;
 const TTL_MS: Record<UserTokenType, number> = {
   password_reset: 30 * 60 * 1000,
   account_setup: 7 * 24 * 60 * 60 * 1000,
+  email_change: 30 * 60 * 1000,
 };
 
 /**
- * Emailed single-use tokens (password reset, account setup). Only a SHA-256
+ * Emailed single-use tokens (password reset, account setup, email change). Only a SHA-256
  * hash is stored. Issuing a new token invalidates the user's earlier unused
  * tokens of the same type, so only the newest link works.
  */
@@ -30,10 +31,18 @@ export class UserTokenService {
     private readonly clock: Clock,
   ) {}
 
-  /** Returns the raw token to email. It is never stored or logged. */
+  /**
+   * Returns the raw token to email. It is never stored or logged. `newEmail`
+   * is required for (and only for) `email_change`; a check constraint in the
+   * database enforces the pairing.
+   */
   async issue(
     db: UserTokenDb,
-    { userId, type }: { userId: string; type: UserTokenType },
+    {
+      userId,
+      type,
+      newEmail,
+    }: { userId: string; type: UserTokenType; newEmail?: string },
   ): Promise<string> {
     const now = this.clock.now();
     await db.userToken.updateMany({
@@ -47,6 +56,7 @@ export class UserTokenService {
         type,
         tokenHash: hashToken(token),
         expiresAt: new Date(now.getTime() + TTL_MS[type]),
+        newEmail: newEmail ?? null,
       },
     });
     return token;
@@ -72,19 +82,40 @@ export class UserTokenService {
       newPassword: string;
     },
   ) {
-    const found = await this.find(db, { token, type });
-    if (!found || found.user.status !== userStatus) {
+    const redeemableToken = await this.findRedeemableToken(db, { token, type });
+    if (!redeemableToken || redeemableToken.user.status !== userStatus) {
       throw new DomainError('TOKEN_INVALID');
     }
-    assertPasswordPolicy(newPassword, found.user.email);
-    if (!(await this.consume(db, found.id))) {
+    assertPasswordPolicy(newPassword, redeemableToken.user.email);
+    if (!(await this.markTokenUsed(db, redeemableToken.id))) {
       throw new DomainError('TOKEN_INVALID');
     }
-    return found.user;
+    return redeemableToken.user;
+  }
+
+  /**
+   * Redeems an email-change token of an ACTIVE user: returns the user and the
+   * address to switch to. Throws TOKEN_INVALID otherwise.
+   */
+  async redeemEmailChange(db: UserTokenDb, token: string) {
+    const redeemableToken = await this.findRedeemableToken(db, {
+      token,
+      type: 'email_change',
+    });
+    if (
+      !redeemableToken?.newEmail ||
+      redeemableToken.user.status !== 'active'
+    ) {
+      throw new DomainError('TOKEN_INVALID');
+    }
+    if (!(await this.markTokenUsed(db, redeemableToken.id))) {
+      throw new DomainError('TOKEN_INVALID');
+    }
+    return { user: redeemableToken.user, newEmail: redeemableToken.newEmail };
   }
 
   /** An unused, unexpired token of this type, with its user; otherwise null. */
-  private find(
+  private findRedeemableToken(
     db: UserTokenDb,
     { token, type }: { token: string; type: UserTokenType },
   ) {
@@ -97,6 +128,7 @@ export class UserTokenService {
       },
       select: {
         id: true,
+        newEmail: true,
         user: {
           select: {
             id: true,
@@ -111,7 +143,10 @@ export class UserTokenService {
   }
 
   /** Atomically marks the token used. False when someone else just used it. */
-  private async consume(db: UserTokenDb, tokenId: string): Promise<boolean> {
+  private async markTokenUsed(
+    db: UserTokenDb,
+    tokenId: string,
+  ): Promise<boolean> {
     const { count } = await db.userToken.updateMany({
       where: { id: tokenId, usedAt: null },
       data: { usedAt: this.clock.now() },

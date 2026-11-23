@@ -28,6 +28,7 @@ export class TestAuthenticator implements Authenticator {
       sessionId: TEST_SESSION_ID,
       type: 'staff',
       activeTenantId: tenant === 'none' ? null : tenant,
+      platformAdmin: false,
     });
   }
 }

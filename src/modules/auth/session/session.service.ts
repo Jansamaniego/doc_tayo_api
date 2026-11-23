@@ -29,6 +29,8 @@ export interface ActiveSession {
   sessionId: string;
   userId: string;
   activeTenantId: string | null;
+  /** Read in the same query as the session (no extra round trip). */
+  platformAdmin: boolean;
 }
 
 const USER_AGENT_MAX = 256;
@@ -107,6 +109,7 @@ export class SessionService {
         userId: true,
         activeTenantId: true,
         lastUsedAt: true,
+        user: { select: { platformRole: true } },
       },
     });
     if (!session) return null;
@@ -128,6 +131,7 @@ export class SessionService {
       sessionId: session.id,
       userId: session.userId,
       activeTenantId: session.activeTenantId,
+      platformAdmin: session.user.platformRole === 'platform_admin',
     };
   }
 
@@ -141,6 +145,26 @@ export class SessionService {
       data: { revokedAt: this.clock.now(), revokedReason: reason },
     });
     return count > 0;
+  }
+
+  /**
+   * Unselects a clinic on every live session of a user (membership suspended
+   * or removed, plans/03 D6). Not transactional on purpose: TenantGuard already
+   * denies the membership, so this only tidies what `GET /me` reports and runs
+   * after the change has committed.
+   */
+  async clearActiveTenant({
+    userId,
+    tenantId,
+  }: {
+    userId: string;
+    tenantId: string;
+  }): Promise<number> {
+    const { count } = await this.prisma.session.updateMany({
+      where: { userId, activeTenantId: tenantId, revokedAt: null },
+      data: { activeTenantId: null },
+    });
+    return count;
   }
 
   /** Revokes every live session of a user, optionally sparing one. */

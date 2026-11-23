@@ -6,6 +6,8 @@ export interface ContextStore {
   ip?: string;
   userId?: string;
   sessionId?: string;
+  /** `users.platform_role = platform_admin`, read with the session. */
+  platformAdmin?: boolean;
   /** Tenant the principal asked for (from the verified credential). */
   activeTenantId?: string | null;
   /** Set only after TenantGuard verified the membership. */
@@ -56,6 +58,9 @@ export class RequestContext {
   /** The authenticated user, or undefined outside an authenticated request. */
   get userIdOrUndefined(): string | undefined {
     return storage.getStore()?.userId;
+  }
+  get isPlatformAdmin(): boolean {
+    return storage.getStore()?.platformAdmin === true;
   }
   get sessionId(): string | undefined {
     return storage.getStore()?.sessionId;

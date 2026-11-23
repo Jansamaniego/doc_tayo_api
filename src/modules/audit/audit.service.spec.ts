@@ -30,7 +30,7 @@ describe('changedFieldNames', () => {
   });
 });
 
-describe('AuditService.record', () => {
+describe('AuditService.recordAuditEntry', () => {
   const context = new RequestContext();
   const service = new AuditService(context);
   const create = vi.fn().mockResolvedValue({});
@@ -43,7 +43,7 @@ describe('AuditService.record', () => {
       { requestId: UUID, ip: '203.0.113.7' },
       async () => {
         context.set({ userId: 'u1', tenantId: 't1', membershipId: 'm1' });
-        await service.record(db, {
+        await service.recordAuditEntry(db, {
           action: 'branch.created',
           entityType: 'branch',
           entityId: UUID,
@@ -68,7 +68,7 @@ describe('AuditService.record', () => {
   });
 
   it('explicit entry values win (platform / onboarding events)', async () => {
-    await service.record(db, {
+    await service.recordAuditEntry(db, {
       action: 'tenant.created',
       entityType: 'tenant',
       tenantId: 'tX',
@@ -87,7 +87,7 @@ describe('AuditService.record', () => {
   it('stores null for a request id that is not a UUID and for a non-IP address', async () => {
     await RequestContext.run(
       { requestId: 'client-made-id', ip: 'garbage' },
-      () => service.record(db, { action: 'x.y', entityType: 'x' }),
+      () => service.recordAuditEntry(db, { action: 'x.y', entityType: 'x' }),
     );
     const data = create.mock.calls[0]?.[0].data;
     expect(data.requestId).toBeNull();
@@ -96,7 +96,7 @@ describe('AuditService.record', () => {
 
   it('accepts IPv6-mapped addresses', async () => {
     await RequestContext.run({ ip: '::ffff:127.0.0.1' }, () =>
-      service.record(db, { action: 'x.y', entityType: 'x' }),
+      service.recordAuditEntry(db, { action: 'x.y', entityType: 'x' }),
     );
     expect(create.mock.calls[0]?.[0].data.ip).toBe('::ffff:127.0.0.1');
   });

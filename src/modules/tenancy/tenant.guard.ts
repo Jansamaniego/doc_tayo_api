@@ -5,6 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { IS_PLATFORM_ADMIN_KEY } from '../../common/decorators/platform-admin.decorator.js';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator.js';
 import { TENANT_NOT_REQUIRED_KEY } from '../../common/decorators/tenant-not-required.decorator.js';
 import { DomainError } from '../../common/errors/domain-error.js';
@@ -37,6 +38,10 @@ export class TenantGuard implements CanActivate {
       this.reflector.getAllAndOverride<boolean | undefined>(
         TENANT_NOT_REQUIRED_KEY,
         targets,
+      ) ||
+      this.reflector.getAllAndOverride<boolean | undefined>(
+        IS_PLATFORM_ADMIN_KEY,
+        targets,
       )
     ) {
       return true;
@@ -46,7 +51,7 @@ export class TenantGuard implements CanActivate {
     if (!tenantId) throw new DomainError('TENANT_NOT_SELECTED');
     const userId = this.context.requireUser();
 
-    const membership = await this.resolver.resolve(tenantId, userId);
+    const membership = await this.resolver.resolveMembership(tenantId, userId);
     const denial = tenantAccessError(membership);
     if (denial === 'TENANT_ACCESS_DENIED') {
       // Security event: ids only, never request data.

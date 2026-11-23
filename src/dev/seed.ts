@@ -17,6 +17,8 @@ export const DEV_SEED = {
   ownerFullName: 'Dr. Olivia Owner',
   receptionistEmail: 'reception@sunrise.test',
   receptionistFullName: 'Rhea Receptionist',
+  platformAdminEmail: 'admin@doctayo.test',
+  platformAdminFullName: 'Pat Platform',
   secondBranchName: 'Quezon City Annex',
   password: 'dev-password-change-me-123',
 } as const;
@@ -35,7 +37,8 @@ export function assertDevelopmentOnly(env: string): void {
 
 /**
  * Creates (or completes) the development clinic: an active owner, an active
- * receptionist (a restricted role) and a second branch. Safe to run repeatedly:
+ * receptionist (a restricted role), a second branch, and a platform admin with
+ * no clinic (for the /admin screens). Safe to run repeatedly:
  * every step checks before it creates, and the known passwords are re-applied.
  */
 export async function seedDev(
@@ -117,6 +120,25 @@ export async function seedDev(
       data: { tenantId, membershipId: created.id, roleId: role.id },
     });
   }
+
+  await prisma.user.upsert({
+    where: { email: DEV_SEED.platformAdminEmail },
+    update: {
+      status: 'active',
+      platformRole: 'platform_admin',
+      passwordHash,
+      passwordChangedAt: now,
+    },
+    create: {
+      email: DEV_SEED.platformAdminEmail,
+      fullName: DEV_SEED.platformAdminFullName,
+      status: 'active',
+      platformRole: 'platform_admin',
+      passwordHash,
+      passwordChangedAt: now,
+      emailVerifiedAt: now,
+    },
+  });
 
   const branch = await prisma.branch.findUnique({
     where: { tenantId_name: { tenantId, name: DEV_SEED.secondBranchName } },

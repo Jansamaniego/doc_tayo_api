@@ -101,7 +101,7 @@ export class TenantOnboardingService {
     const email = normalizeEmail(input.ownerEmail);
 
     try {
-      const result = await this.prisma.$transaction(async (tx) => {
+      const onboardedTenant = await this.prisma.$transaction(async (tx) => {
         // An existing human keeps their account untouched (global identity).
         const user = await tx.user.upsert({
           where: { email },
@@ -128,11 +128,17 @@ export class TenantOnboardingService {
           },
         });
 
-        const keys = [...new Set(ROLE_TEMPLATES.flatMap((t) => t.permissions))];
+        const permissionKeys = [
+          ...new Set(
+            ROLE_TEMPLATES.flatMap((template) => template.permissions),
+          ),
+        ];
         const permissions = await tx.permission.findMany({
-          where: { key: { in: keys } },
+          where: { key: { in: permissionKeys } },
         });
-        const permissionId = new Map(permissions.map((p) => [p.key, p.id]));
+        const permissionId = new Map(
+          permissions.map((permission) => [permission.key, permission.id]),
+        );
         const roleIds = new Map<string, string>();
         for (const template of ROLE_TEMPLATES) {
           const role = await tx.role.create({
@@ -174,7 +180,7 @@ export class TenantOnboardingService {
           },
         });
 
-        await this.audit.record(tx, {
+        await this.audit.recordAuditEntry(tx, {
           action: 'tenant.created',
           entityType: 'tenant',
           entityId: tenant.id,
@@ -212,7 +218,7 @@ export class TenantOnboardingService {
         };
       });
       this.mail.notify(); // committed: deliver now instead of at the next poll
-      return result;
+      return onboardedTenant;
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&

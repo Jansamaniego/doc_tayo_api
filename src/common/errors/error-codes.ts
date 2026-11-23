@@ -99,6 +99,19 @@ export const ERROR_CODES = {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     message: 'This role cannot be given through an invitation.',
   },
+  // --- Added in Phase 4 (member administration, plans/03 §9) ---
+  LAST_OWNER: {
+    status: HttpStatus.CONFLICT,
+    message: 'A clinic must always keep at least one active owner.',
+  },
+  OWNER_REQUIRED: {
+    status: HttpStatus.FORBIDDEN,
+    message: 'Only an owner can change owners or the owner role.',
+  },
+  SELF_ACTION_FORBIDDEN: {
+    status: HttpStatus.FORBIDDEN,
+    message: 'You cannot change your own membership this way.',
+  },
   // --- Reserved: cataloged now so the contract is stable; no producer yet ---
   CONFLICT: {
     status: HttpStatus.CONFLICT,

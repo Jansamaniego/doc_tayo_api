@@ -36,7 +36,7 @@ export class SwitchTenantService {
   }): Promise<SwitchTenantResult> {
     const userId = this.context.requireUser();
     const sessionId = this.context.sessionId!;
-    const membership = await this.resolver.resolve(tenantId, userId);
+    const membership = await this.resolver.resolveMembership(tenantId, userId);
     const denial = tenantAccessError(membership);
     if (denial || !membership) {
       throw new DomainError(denial ?? 'TENANT_ACCESS_DENIED');
@@ -47,7 +47,7 @@ export class SwitchTenantService {
         where: { id: sessionId },
         data: { activeTenantId: tenantId },
       });
-      await this.audit.record(tx, {
+      await this.audit.recordAuditEntry(tx, {
         action: 'auth.tenant_switched',
         entityType: 'session',
         entityId: sessionId,

@@ -9,6 +9,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { PermissionsGuard } from '../../common/guards/permissions.guard.js';
+import { PlatformAdminGuard } from '../../common/guards/platform-admin.guard.js';
 import { requestContextMiddleware } from '../../context/request-context.middleware.js';
 import { RequestContext } from '../../context/request-context.js';
 import { AuthModule } from '../auth/auth.module.js';
@@ -22,7 +23,8 @@ import { UserMembershipsService } from './user-memberships.service.js';
 
 /**
  * Request context + the global guard chain. APP_GUARD providers run in the
- * order they are declared: AuthGuard -> TenantGuard -> PermissionsGuard
+ * order they are declared: AuthGuard -> PlatformAdminGuard -> TenantGuard ->
+ * PermissionsGuard.
  * ThrottlerGuard runs first, so rate limits apply before authentication.
  */
 @Global()
@@ -35,6 +37,7 @@ import { UserMembershipsService } from './user-memberships.service.js';
     UserMembershipsService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_GUARD, useClass: PlatformAdminGuard },
     { provide: APP_GUARD, useClass: TenantGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],

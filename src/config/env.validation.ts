@@ -253,7 +253,7 @@ export function parseEnv(raw: Record<string, unknown>): AppEnv {
 
   if (problems.length > 0) {
     throw new Error(
-      `Invalid environment configuration:\n${problems.map((p) => `  - ${p}`).join('\n')}`,
+      `Invalid environment configuration:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`,
     );
   }
 

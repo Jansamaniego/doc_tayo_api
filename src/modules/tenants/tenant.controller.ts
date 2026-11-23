@@ -28,13 +28,15 @@ export class TenantController {
   @RequirePermissions(PERMISSIONS.TENANT_READ)
   @ApiOkResponse({ type: TenantEnvelope, description: 'The active clinic.' })
   async get() {
-    return { data: toTenantResponse(await this.profile.get()) };
+    return { data: toTenantResponse(await this.profile.getTenantProfile()) };
   }
 
   @Patch()
   @RequirePermissions(PERMISSIONS.TENANT_SETTINGS_MANAGE)
   @ApiOkResponse({ type: TenantEnvelope, description: 'The updated clinic.' })
   async update(@Body() dto: UpdateTenantDto) {
-    return { data: toTenantResponse(await this.profile.update(dto)) };
+    return {
+      data: toTenantResponse(await this.profile.updateTenantProfile(dto)),
+    };
   }
 }

@@ -1,5 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import { Trim } from '../../../common/validation/trim.js';
 
 export class SessionIdParams {
   @IsUUID() sessionId!: string;
@@ -17,6 +26,32 @@ export class ChangePasswordDto {
   @IsString()
   @MaxLength(1024)
   newPassword!: string;
+}
+
+/** Global profile fields only (a phone field is TODO-LATER L-01). */
+export class UpdateProfileDto {
+  @ApiProperty({ maxLength: 120, example: 'Dr. Maria Santos' })
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  fullName!: string;
+}
+
+export class ChangeEmailDto {
+  @ApiProperty({ example: 'maria.santos@clinic.example' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsEmail()
+  @MaxLength(254)
+  newEmail!: string;
+
+  @ApiProperty({ writeOnly: true })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1024)
+  currentPassword!: string;
 }
 
 export class MeProfileData {

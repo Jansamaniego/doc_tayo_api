@@ -92,7 +92,7 @@ describe('daily cleanup of tokens, sessions and outbox rows (real PostgreSQL)', 
       usedAt: ago(8 * DAY),
     });
 
-    const result = await cleanup.run();
+    const result = await cleanup.deleteExpiredRecords();
 
     expect(await ids('userToken')).toEqual([live.id, usedRecently.id].sort());
     expect(result.userTokens).toBe(2);
@@ -113,7 +113,7 @@ describe('daily cleanup of tokens, sessions and outbox rows (real PostgreSQL)', 
       idleExpiresAt: ago(6 * DAY),
     });
 
-    const result = await cleanup.run();
+    const result = await cleanup.deleteExpiredRecords();
 
     expect(await ids('session')).toEqual(
       [active, revokedRecently, expiredRecently].sort(),
@@ -153,7 +153,7 @@ describe('daily cleanup of tokens, sessions and outbox rows (real PostgreSQL)', 
         occurredAt: ago(90 * DAY),
       },
     });
-    await cleanup.run();
+    await cleanup.deleteExpiredRecords();
     expect(await owner.invitation.count()).toBe(1);
     expect(await owner.auditLog.count()).toBe(1);
   });
@@ -179,7 +179,7 @@ describe('daily cleanup of tokens, sessions and outbox rows (real PostgreSQL)', 
     await inbox('in-old', now - 31 * DAY_MS);
     await inbox('in-new', now - 29 * DAY_MS);
 
-    const result = await cleanup.run();
+    const result = await cleanup.deleteExpiredRecords();
 
     const left = await owner.$queryRawUnsafe<{ id: string }[]>(
       `SELECT id FROM nest_outbox.dead_letters`,
@@ -196,8 +196,8 @@ describe('daily cleanup of tokens, sessions and outbox rows (real PostgreSQL)', 
   it('is idempotent: a second run deletes nothing and does not fail', async () => {
     await userToken('expired', { expiresAt: ago(DAY) });
     await session({ revokedAt: ago(31 * DAY) });
-    await cleanup.run();
-    expect(await cleanup.run()).toEqual({
+    await cleanup.deleteExpiredRecords();
+    expect(await cleanup.deleteExpiredRecords()).toEqual({
       userTokens: 0,
       sessions: 0,
       refreshTokens: 0,

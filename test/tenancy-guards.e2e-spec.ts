@@ -288,6 +288,8 @@ describe('Guard chain and request context (e2e)', () => {
         'branches.manage',
         'branches.read',
         'members.invite',
+        'members.manage',
+        'members.read',
         'tenant.read',
         'tenant.settings.manage',
       ]);

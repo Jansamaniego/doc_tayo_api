@@ -45,7 +45,7 @@ export class MeService {
     private readonly audit: AuditService,
   ) {}
 
-  async profile(): Promise<MeProfile> {
+  async getProfile(): Promise<MeProfile> {
     const userId = this.context.requireUser();
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
@@ -60,7 +60,10 @@ export class MeService {
     const activeTenantId = this.context.activeTenantId ?? null;
     let permissions: string[] = [];
     if (activeTenantId) {
-      const membership = await this.resolver.resolve(activeTenantId, userId);
+      const membership = await this.resolver.resolveMembership(
+        activeTenantId,
+        userId,
+      );
       if (membership && tenantAccessError(membership) === null) {
         permissions = [...membership.permissions].sort();
       }
@@ -68,13 +71,25 @@ export class MeService {
     return { ...user, activeTenantId, permissions };
   }
 
+  async updateProfile({ fullName }: { fullName: string }): Promise<MeProfile> {
+    const userId = this.context.requireUser();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { fullName } });
+      await this.audit.recordAccountEvent(tx, {
+        action: 'user.profile_updated',
+        userId,
+      });
+    });
+    return this.getProfile();
+  }
+
   listMemberships(): Promise<UserMembership[]> {
-    return this.memberships.list(this.context.requireUser());
+    return this.memberships.listUserMemberships(this.context.requireUser());
   }
 
   async listSessions(): Promise<SessionSummary[]> {
     const now = this.clock.now();
-    const rows = await this.prisma.session.findMany({
+    const sessionRows = await this.prisma.session.findMany({
       where: {
         userId: this.context.requireUser(),
         revokedAt: null,
@@ -90,8 +105,11 @@ export class MeService {
       },
       orderBy: [{ lastUsedAt: 'desc' }, { id: 'desc' }],
     });
-    const current = this.context.sessionId;
-    return rows.map((row) => ({ ...row, current: row.id === current }));
+    const currentSessionId = this.context.sessionId;
+    return sessionRows.map((sessionRow) => ({
+      ...sessionRow,
+      current: sessionRow.id === currentSessionId,
+    }));
   }
 
   /** Revokes one of the CALLER's sessions; anyone else's is a plain 404. */

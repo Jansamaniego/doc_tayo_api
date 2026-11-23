@@ -2,6 +2,7 @@ import { Body, Controller, HttpCode, Post, Req, Res } from '@nestjs/common';
 import {
   ApiAcceptedResponse,
   ApiBadRequestResponse,
+  ApiConflictResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiTags,
@@ -24,8 +25,10 @@ import {
   LoginDto,
   ResetPasswordDto,
   SwitchTenantDto,
+  VerifyEmailDto,
 } from './dto/login.dto.js';
 import { AccountSetupService } from './flows/account-setup.service.js';
+import { EmailChangeService } from './flows/email-change.service.js';
 import { PasswordRecoveryService } from './flows/password-recovery.service.js';
 import {
   AcceptedEnvelope,
@@ -50,6 +53,7 @@ export class AuthController {
     private readonly cookies: AuthCookieService,
     private readonly recovery: PasswordRecoveryService,
     private readonly accountSetup: AccountSetupService,
+    private readonly emailChange: EmailChangeService,
     private readonly context: RequestContext,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -71,20 +75,24 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.login.login({
+    const loginResult = await this.login.login({
       email: dto.email,
       password: dto.password,
       userAgent: req.headers['user-agent'],
       ip: req.ip,
     });
-    this.cookies.set(res, result.refreshToken, result.absoluteExpiresAt);
+    this.cookies.setRefreshCookie(
+      res,
+      loginResult.refreshToken,
+      loginResult.absoluteExpiresAt,
+    );
     return {
       data: {
-        accessToken: result.accessToken,
-        expiresIn: result.expiresIn,
-        user: result.user,
-        memberships: result.memberships,
-        activeTenantId: result.activeTenantId,
+        accessToken: loginResult.accessToken,
+        expiresIn: loginResult.expiresIn,
+        user: loginResult.user,
+        memberships: loginResult.memberships,
+        activeTenantId: loginResult.activeTenantId,
       },
     };
   }
@@ -103,10 +111,14 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     this.cookies.assertAllowedOrigin(req);
-    const token = this.cookies.read(req);
+    const token = this.cookies.readRefreshCookie(req);
     if (!token) throw new DomainError('UNAUTHENTICATED');
     const rotated = await this.refresh.rotate(token);
-    this.cookies.set(res, rotated.refreshToken, rotated.absoluteExpiresAt);
+    this.cookies.setRefreshCookie(
+      res,
+      rotated.refreshToken,
+      rotated.absoluteExpiresAt,
+    );
     return {
       data: { accessToken: rotated.accessToken, expiresIn: rotated.expiresIn },
     };
@@ -132,7 +144,7 @@ export class AuthController {
         entityId: sessionId,
       });
     });
-    this.cookies.clear(res);
+    this.cookies.clearRefreshCookie(res);
   }
 
   @TenantNotRequired()
@@ -157,7 +169,7 @@ export class AuthController {
         userId,
       });
     });
-    this.cookies.clear(res);
+    this.cookies.clearRefreshCookie(res);
   }
 
   @TenantNotRequired()
@@ -182,7 +194,7 @@ export class AuthController {
       'Always 202, whether or not the email has an account (no enumeration).',
   })
   async forgotPassword(@Body() dto: ForgotPasswordDto) {
-    await this.recovery.forgot(dto.email);
+    await this.recovery.requestPasswordReset(dto.email);
     return { data: { accepted: true } };
   }
 
@@ -196,6 +208,22 @@ export class AuthController {
   @ApiBadRequestResponse({ description: 'TOKEN_INVALID or VALIDATION_FAILED' })
   async resetPassword(@Body() dto: ResetPasswordDto): Promise<void> {
     await this.recovery.reset(dto);
+  }
+
+  @Public()
+  @Post('email/verify')
+  @HttpCode(204)
+  @Throttle({ default: FIVE_PER_FIFTEEN })
+  @ApiNoContentResponse({
+    description:
+      'Email changed and verified; every session of the user is revoked (sign in with the new address).',
+  })
+  @ApiBadRequestResponse({ description: 'TOKEN_INVALID or VALIDATION_FAILED' })
+  @ApiConflictResponse({
+    description: 'CONFLICT_UNIQUE: the address got taken after the request.',
+  })
+  async verifyEmail(@Body() dto: VerifyEmailDto): Promise<void> {
+    await this.emailChange.confirmEmailChange(dto.token);
   }
 
   @Public()

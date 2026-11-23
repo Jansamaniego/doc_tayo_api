@@ -13,32 +13,37 @@ export class TenantProfileService {
     private readonly audit: AuditService,
   ) {}
 
-  get() {
+  getTenantProfile() {
     return this.prisma.tenant.findUniqueOrThrow({
       where: { id: this.context.requireTenant() },
     });
   }
 
-  async update(dto: UpdateTenantDto) {
-    const id = this.context.requireTenant();
-    const patch = {
+  async updateTenantProfile(dto: UpdateTenantDto) {
+    const tenantId = this.context.requireTenant();
+    const tenantPatch = {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.timezone !== undefined && { timezone: dto.timezone }),
       ...(dto.contactEmail !== undefined && { contactEmail: dto.contactEmail }),
       ...(dto.contactPhone !== undefined && { contactPhone: dto.contactPhone }),
     };
     return this.prisma.$transaction(async (tx) => {
-      const current = await tx.tenant.findUniqueOrThrow({ where: { id } });
-      const changed = changedFieldNames(current, patch);
-      if (changed.length === 0) return current;
-      const updated = await tx.tenant.update({ where: { id }, data: patch });
-      await this.audit.record(tx, {
+      const currentTenant = await tx.tenant.findUniqueOrThrow({
+        where: { id: tenantId },
+      });
+      const changedFields = changedFieldNames(currentTenant, tenantPatch);
+      if (changedFields.length === 0) return currentTenant;
+      const updatedTenant = await tx.tenant.update({
+        where: { id: tenantId },
+        data: tenantPatch,
+      });
+      await this.audit.recordAuditEntry(tx, {
         action: 'tenant.updated',
         entityType: 'tenant',
-        entityId: id,
-        changedFields: changed,
+        entityId: tenantId,
+        changedFields,
       });
-      return updated;
+      return updatedTenant;
     });
   }
 }

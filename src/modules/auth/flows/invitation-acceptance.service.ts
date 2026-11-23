@@ -143,7 +143,7 @@ export class InvitationAcceptanceService {
         where: { id: invitation.id },
         data: { acceptedUserId: userId },
       });
-      await this.audit.record(tx, {
+      await this.audit.recordAuditEntry(tx, {
         action: 'invitation.accepted',
         entityType: 'invitation',
         entityId: invitation.id,

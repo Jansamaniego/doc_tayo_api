@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RequestContext } from '../../context/request-context.js';
+import { IS_PLATFORM_ADMIN_KEY } from '../decorators/platform-admin.decorator.js';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 import { PERMISSIONS_KEY } from '../decorators/require-permissions.decorator.js';
 import { TENANT_NOT_REQUIRED_KEY } from '../decorators/tenant-not-required.decorator.js';
@@ -26,6 +27,10 @@ export class PermissionsGuard implements CanActivate {
       ) ||
       this.reflector.getAllAndOverride<boolean | undefined>(
         TENANT_NOT_REQUIRED_KEY,
+        targets,
+      ) ||
+      this.reflector.getAllAndOverride<boolean | undefined>(
+        IS_PLATFORM_ADMIN_KEY,
         targets,
       )
     ) {

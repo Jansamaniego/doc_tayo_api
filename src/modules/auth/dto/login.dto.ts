@@ -57,6 +57,14 @@ export class ResetPasswordDto {
   newPassword!: string;
 }
 
+export class VerifyEmailDto {
+  @ApiProperty({ description: 'The token from the emailed link.' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  token!: string;
+}
+
 export class AccountSetupDto extends ResetPasswordDto {
   @ApiPropertyOptional()
   @Transform(trimString)

@@ -77,6 +77,7 @@ Planning tasks do not require implementation tests to be written prematurely. Ho
   - The master `plan.md`: current-state table (§0), the affected sections, the phase status in §10, and open questions in §15.
   - `docs/*.md` and `docs/adr/` for behavior, conventions and decisions (add or amend an ADR when a decision changes).
   - `README.md`, `.env.example` and `docs/environment.md` when setup or configuration changes.
+- **Deferred work goes to `later.md`.** When something is decided for "later" (not in any approved phase), add it to `later.md` with the next `L-xx` id and put the marker `TODO-LATER L-xx` where the decision is recorded, in the same change. When it is scheduled or done, update its status there. `grep -rn TODO-LATER` lists every one.
 - **Replace stale text.** Remove or rewrite statements that are no longer true ("later", "not yet", "reserved", old counts, old file names). Do not just append a note beside a wrong statement.
 - **Verify before writing.** State only what was checked in the code or in a command's output. Mark anything unverified as such (principle 4).
 - **Before reporting a task done:** re-read the plan/doc sections touching the change, and in the final report list which plan and doc files were updated (or state that none needed changing).
@@ -103,6 +104,20 @@ These apply to every change, so new code follows them without being asked. When 
 - **Transaction handle:** when a method can run inside a caller's transaction, `tx`/`db` is the **first** parameter and is **required** (`sessions.revoke(tx, { sessionId, reason })`, `audit.record(tx, entry)`). Never default it to the global client: a forgotten `tx` would silently break atomicity. The type is `PrismaTransaction` (`src/prisma/prisma.service.ts`) or a `Pick<PrismaClient, ...>` of just the delegates used.
 - Controllers pass the validated DTO straight to the service when the field names match, instead of copying fields one by one.
 - The caller's identity (user, session, tenant) comes from `RequestContext` inside the service, not as extra id arguments from the controller.
+
+### Naming: clarity over brevity
+
+A reader seeing the file for the first time must understand what a name holds or does **without reading the logic around it**. Clarity and readability always win over brevity or cleverness.
+
+- **Say what it is.** A variable name states its meaning and, when it is not obvious, its type of value: `otherActiveOwnersCount` (a number), `isActorAnOwner` (a boolean), `requestedRoles` (the roles the request asked for). Booleans read as a question (`is…`, `has…`, `can…`, `should…`).
+- **Say whose it is when two things of the same kind are in play** (`actorMembershipId` vs `targetMembershipId`, `currentRoleIds` vs `requestedRoles`). A bare `membershipId` or `userId` is ambiguous whenever a second one exists in the same scope.
+- **Functions say what they do**, starting with a verb: `loadPolicyFacts`, `assertChangeAllowed`, `recordAuditEntry`, `runInSerializableTransaction`. Avoid vague verbs and nouns: `check`, `record`, `handle`, `process`, `get`/`update` with no object, `data`, `info`, `facts`, `result`, `item`.
+- **A service method names its object even when the class name implies it**: `branches.listBranches()`, `tenantProfile.getTenantProfile()`, `cookies.setRefreshCookie()`, not `list()`, `get()`, `set()`. The call site must read clearly on its own.
+- **No abbreviations or one-letter names** (`e`, `r`, `fn`, `row`, `to`) except a short loop index or a widely understood term (`id`, `url`, `tx` for a transaction handle, `dto`, and Express's `req`/`res` in HTTP handler and middleware signatures). Prefer `errorShape`, `membershipRole`, `transactionBody`, `newStatus`.
+- **Constants say what they are the value of** and carry the unit or scope (`OWNER_ROLE_KEY`, `MAX_SERIALIZATION_ATTEMPTS`), not `OWNER` or `MAX_ATTEMPTS`.
+- **A name must not mean two things.** Do not call a variable `roles` when it holds join-table rows, or `query` for both a service and its input.
+- Do not shorten a name to fit a line; let Prettier wrap it. A longer, clearer name is always the right trade.
+- Public API names (route params, DTO fields, error codes) are a contract: rename them only as a deliberate API change, with `docs/openapi.json` and the docs updated in the same change.
 
 ### Duplication and naming
 

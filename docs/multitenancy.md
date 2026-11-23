@@ -33,7 +33,7 @@ PostgreSQL RLS is deliberately not enabled yet (ADR-0010); the schema is RLS-rea
 - No raw SQL through the tenant client (it is not exposed). Raw SQL elsewhere needs an explicit `tenant_id` predicate and review; `$queryRawUnsafe`/`$executeRawUnsafe` are forbidden by a test.
 - **Prisma promises are lazy.** A query executes when it is awaited, and the tenant is read at that moment. Await inside the request (or inside `RequestContext.run` in tests); do not build a query in one context and await it in another.
 - Cross-tenant record access answers `404 NOT_FOUND`, never `403`, so ids cannot be probed.
-- Audit in the **same transaction** as the write: `tenantPrisma.$transaction(async (tx) => { ...write...; await audit.record(tx, { action, entityType, entityId, changedFields }) })`. Field *names* only, never values.
+- Audit in the **same transaction** as the write: `tenantPrisma.$transaction(async (tx) => { ...write...; await audit.recordAuditEntry(tx, { action, entityType, entityId, changedFields }) })`. Field *names* only, never values.
 
 ## Adding a tenant-owned model
 
@@ -47,9 +47,9 @@ PostgreSQL RLS is deliberately not enabled yet (ADR-0010); the schema is RLS-rea
 
 `test/support/tenancy-fixtures.ts` seeds Clinic A, Clinic B and user M (owner in A, receptionist in B). `TestAuthenticator` (`test/support/`) authenticates `Authorization: Bearer test.<userId>.<tenantId|none>`; `createTestApp()` binds it automatically, `createTestApp({ productionAuthenticator: true })` keeps the production `JwtAuthenticator` (the auth suites sign in for real; see [authentication.md](authentication.md)). Test-only controllers live in `test/support/` and are registered by `createTestApp`.
 
-## Status (Phase 3)
+## Status (Phase 4)
 
-Sign-in exists (`JwtAuthenticator`; the active tenant is stored on the session and changed with `POST /auth/switch-tenant`). Onboarding and tenant lifecycle are still services only (no HTTP endpoint until the platform-admin API in Phase 4). Users created by onboarding have status `pending` and cannot pass `TenantGuard` until they set a password through the emailed account-setup link; onboarding queues that email in the same transaction. Invitations (`invitations` is a tenant-owned registry model) are created through the tenant client; accepting one is the one public flow that writes a tenant-owned row, so it runs in `modules/auth` on the unscoped client and sets the tenant from the invitation row.
+Sign-in exists (`JwtAuthenticator`; the active tenant is stored on the session and changed with `POST /auth/switch-tenant`). Onboarding and tenant lifecycle are reached over HTTP through the platform-admin API (`POST /admin/tenants`, `PATCH /admin/tenants/:id/status`, module `admin`, which uses the unscoped client and has no tenant context). Member administration (`/members`) uses the tenant client only: another clinic's member or role id is `404`. Users created by onboarding have status `pending` and cannot pass `TenantGuard` until they set a password through the emailed account-setup link; onboarding queues that email in the same transaction. Invitations (`invitations` is a tenant-owned registry model) are created through the tenant client; accepting one is the one public flow that writes a tenant-owned row, so it runs in `modules/auth` on the unscoped client and sets the tenant from the invitation row.
 
 ## Patient portal (planned)
 

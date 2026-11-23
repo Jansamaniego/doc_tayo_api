@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '../generated/prisma/client.js';
 import { RequestContext } from '../context/request-context.js';
 import { PrismaService } from './prisma.service.js';
 import {
@@ -55,25 +56,28 @@ const APPEND_ONLY_ALLOWED = new Set([
 
 type Args = Record<string, unknown>;
 
-function stampRow(row: unknown, tenantId: string): Record<string, unknown> {
-  const data = { ...(row as Record<string, unknown>) };
-  if ('tenant' in data) {
+function stampTenantId(
+  rowToCreate: unknown,
+  tenantId: string,
+): Record<string, unknown> {
+  const stampedRow = { ...(rowToCreate as Record<string, unknown>) };
+  if ('tenant' in stampedRow) {
     throw new Error(
       'Do not set the tenant relation: the tenant comes from the request context.',
     );
   }
-  if ('tenantId' in data && data['tenantId'] !== tenantId) {
+  if ('tenantId' in stampedRow && stampedRow['tenantId'] !== tenantId) {
     throw new Error(
       'tenantId does not match the tenant in the request context.',
     );
   }
-  data['tenantId'] = tenantId;
-  return data;
+  stampedRow['tenantId'] = tenantId;
+  return stampedRow;
 }
 
-function assertNoTenantChange(data: unknown): void {
-  if (data && typeof data === 'object') {
-    if ('tenantId' in data || 'tenant' in data) {
+function assertNoTenantChange(updateData: unknown): void {
+  if (updateData && typeof updateData === 'object') {
+    if ('tenantId' in updateData || 'tenant' in updateData) {
       throw new Error('The tenant of a row can never be changed.');
     }
   }
@@ -93,13 +97,13 @@ function scope(
   }
 
   if (CREATE_OPERATIONS.has(operation)) {
-    const data = next['data'];
-    next['data'] = Array.isArray(data)
-      ? data.map((row) => stampRow(row, tenantId))
-      : stampRow(data, tenantId);
+    const createData = next['data'];
+    next['data'] = Array.isArray(createData)
+      ? createData.map((rowToCreate) => stampTenantId(rowToCreate, tenantId))
+      : stampTenantId(createData, tenantId);
   }
   if (operation === 'upsert') {
-    next['create'] = stampRow(next['create'], tenantId);
+    next['create'] = stampTenantId(next['create'], tenantId);
   }
   if (UPDATE_OPERATIONS.has(operation)) assertNoTenantChange(next['data']);
   if (operation === 'upsert') assertNoTenantChange(next['update']);
@@ -208,7 +212,11 @@ export class TenantPrismaService implements TenantModels {
   /** Interactive transaction; the callback receives scoped delegates (and an opaque outbox handle). */
   $transaction<T>(
     fn: (tx: TenantTransaction) => Promise<T>,
-    options?: { maxWait?: number; timeout?: number },
+    options?: {
+      maxWait?: number;
+      timeout?: number;
+      isolationLevel?: Prisma.TransactionIsolationLevel;
+    },
   ): Promise<T> {
     return this.client.$transaction(
       (tx) =>

@@ -1,0 +1,63 @@
+# Later — Deferred Work Register
+
+Everything we **decided to do later** (not in any approved phase), in one place. Each item has an id; the plan or doc where the decision was made carries the same marker, so either side can be found with:
+
+```bash
+grep -rn "TODO-LATER" plan.md plans/ docs/   # every marked decision
+grep -rn "L-07" .                            # one item, both ends
+```
+
+Rules:
+
+- An item enters here **when it is deferred**, with its marker added at the source in the same change (CLAUDE.md, "Plans and Docs Stay Aligned With the Code").
+- When an item is scheduled into a phase, move it to that phase's child plan and change its status here to `Scheduled (Phase N)`; when it ships, mark it `Done` with the date. Ids are never reused.
+- Work already planned in Phases 4–7 is **not** listed here (see `plan.md` §10). Open questions that need someone's answer stay in `plan.md` §15.
+
+---
+
+## Product features
+
+| Id | Item | Do it when | Source |
+|---|---|---|---|
+| L-01 | Staff phone number on the profile (`users.phone`, normalized E.164, editable through `PATCH /me`) | A workflow needs it: staff SMS, a staff contact list, or the profile screen asks for it | plans/03 D3 |
+| L-02 | Admin-triggered password-reset email for a member (`POST /members/:id/password-reset`, `members.manage`) | Clinics report staff who cannot use "forgot password" themselves | plans/03 D9 |
+| L-03 | A member leaves a clinic by themselves, and self-demotion when another owner exists | Someone asks to leave without an admin; needs its own last-owner rules | plans/03 D5 |
+| L-04 | Custom roles: API to create and edit tenant roles and their permissions (the schema already supports it) | A clinic needs a role the five templates do not cover | plan.md §5.1, plans/01 §3.2 |
+| L-05 | Public self-service clinic signup (currently platform-admin provisioning, invitation-only staff) | Moving past the controlled pilot | plan.md Q3, plans/02 D3 |
+| L-06 | MFA (TOTP) and SSO; platform admins and clinic owners first | Strongly recommended soon after launch | plans/02 §3.2, plans/03 §17 |
+| L-07 | Patient portal: patient principals and `patient_portal_links` (the design is kept portal-ready) | A later phase after the clinic APIs | plan.md §3.3, plans/02 §3.2 |
+| L-08 | Branch-restricted memberships (access to some branches only) | A multi-branch clinic needs it | plan.md §13 |
+| L-09 | Duplicate-patient merge | Patients exist (Phase 5) and duplicates become a problem | plan.md §6.5 |
+| L-10 | Hard delete of never-used branches (today: deactivate only, no `DELETE /branches`) | Something references branches and the "never used" rule can be checked | plans/01 §9 |
+| L-11 | SMS reminders and push notifications | An SMS provider is chosen (Q6) | plan.md §13, Q6 |
+| L-12 | Analytics, PhilHealth claims, lab/HL7/FHIR integrations | After the core clinic phases | plan.md §13 |
+
+## Security and data
+
+| Id | Item | Do it when | Source |
+|---|---|---|---|
+| L-13 | PostgreSQL row-level security on clinical tables (roles and schema are already RLS-ready) | Phase 7 spike, or earlier if Q2 asks for it | plan.md §3.6, ADR-0010 |
+| L-14 | Log cross-tenant record `404`s as security events (only membership denials are logged today) | Domain code can tell "foreign id" from "unknown id" (Phase 5 resources) | plans/01 §17 |
+| L-15 | Tamper-evident (hash-chained) audit logs | Compliance or a customer asks for it | plan.md §13 |
+| L-16 | Equal work for `forgot password` on known and unknown emails (timing difference is small but real) | Hardening pass (Phase 7) | plans/02 §19 Known limits |
+| L-17 | Make `npm audit` blocking in CI (informational today) | The current advisory baseline is understood | plan.md §8 item 18 |
+
+## Infrastructure and dependencies
+
+| Id | Item | Do it when | Source |
+|---|---|---|---|
+| L-18 | Shared rate-limit store (counters are per process, in memory) | More than one API instance runs | plans/02 §3.2, D8 |
+| L-19 | Redis and BullMQ queues, caching | Volume requires it; the Compose/config structure already allows adding them | plan.md §2.1, §13 |
+| L-20 | Full-text search engine | PostgreSQL trigram search proves insufficient | plan.md §13 |
+| L-21 | Production email provider and sender domain; wire an HTTP transport of `@nestjs/mail` if the provider needs one (only SMTP is wired) | Before go-live | plan.md Q6, ADR-0013 |
+| L-22 | Refresh token in the response body instead of the cookie | Only if the frontend and API stop sharing a site | plans/02 §19 #14, ADR-0012 |
+| L-23 | Re-evaluate `@nestjs/authentication` | It reaches 1.0, especially for MFA/OIDC (L-06) | plans/02 D1, ADR-0011 |
+| L-24 | Upgrade to Prisma 8 | Prisma 8 is GA with matching client and adapter | plans/00 §2, ADR-0001 |
+| L-27 | Re-evaluate `@nestjs/authorization` (not adopted in Phase 4) | It reaches 1.0 **and** can defer deny-by-default to existing guards; or gains query scopes / a tenant hook; or we add GraphQL, WebSockets, MCP or agent transports | ADR-0014, plans/03 D10 |
+
+## Verification gaps (recorded, never executed)
+
+| Id | Item | Source |
+|---|---|---|
+| L-25 | `docker compose run --rm migrate`, the GitHub Actions run and `npm run db:test:reset` were not executed when Phase 2 completed | plan.md §10 Phase 2 |
+| L-26 | GitHub Actions run with the Phase 3 variables; production build started with `NODE_ENV=production` against a TLS database; full sign-in flow in Docker with real data | plan.md §10 Phase 3 |

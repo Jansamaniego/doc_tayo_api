@@ -34,6 +34,7 @@ export class AuthGuard implements CanActivate {
       userId: principal.userId,
       sessionId: principal.sessionId,
       activeTenantId: principal.activeTenantId,
+      platformAdmin: principal.platformAdmin,
     });
     return true;
   }

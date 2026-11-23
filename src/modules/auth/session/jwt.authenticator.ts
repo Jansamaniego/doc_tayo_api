@@ -38,6 +38,7 @@ export class JwtAuthenticator implements Authenticator {
       sessionId: session.sessionId,
       type: 'staff',
       activeTenantId: session.activeTenantId,
+      platformAdmin: session.platformAdmin,
     };
   }
 }

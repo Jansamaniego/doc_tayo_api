@@ -27,7 +27,9 @@ const ok: ResolvedMembership = {
 describe('TenantGuard', () => {
   const resolve = vi.fn();
   const context = new RequestContext();
-  const guard = new TenantGuard(new Reflector(), context, { resolve });
+  const guard = new TenantGuard(new Reflector(), context, {
+    resolveMembership: resolve,
+  });
 
   beforeAll(() => Logger.overrideLogger(false)); // keep the denial warnings out of test output
   beforeEach(() => resolve.mockReset());

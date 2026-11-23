@@ -55,6 +55,7 @@ describe('AuthGuard', () => {
       sessionId: 's1',
       type: 'staff',
       activeTenantId: 't1',
+      platformAdmin: true,
     });
     await RequestContext.run({}, async () => {
       await expect(
@@ -63,6 +64,7 @@ describe('AuthGuard', () => {
       expect(context.requireUser()).toBe('u1');
       expect(context.sessionId).toBe('s1');
       expect(context.activeTenantId).toBe('t1');
+      expect(context.isPlatformAdmin).toBe(true);
     });
   });
 });

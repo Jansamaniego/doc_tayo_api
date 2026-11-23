@@ -57,7 +57,7 @@ describe('AuditService (real PostgreSQL)', () => {
         await tx.branch.create({
           data: { name: 'New', tenantId: fx.a.tenantId },
         });
-        await audit.record(tx, {
+        await audit.recordAuditEntry(tx, {
           action: 'branch.created',
           entityType: 'branch',
           changedFields: ['name'],
@@ -85,7 +85,7 @@ describe('AuditService (real PostgreSQL)', () => {
           await tx.branch.create({
             data: { name: 'Doomed', tenantId: fx.a.tenantId },
           });
-          await audit.record(tx, {
+          await audit.recordAuditEntry(tx, {
             action: 'branch.created',
             entityType: 'branch',
           });
@@ -99,7 +99,7 @@ describe('AuditService (real PostgreSQL)', () => {
 
   it('writes platform events with no tenant through the unscoped client', async () => {
     await prisma.$transaction(async (tx) => {
-      await audit.record(tx, {
+      await audit.recordAuditEntry(tx, {
         action: 'platform.event',
         entityType: 'platform',
       });
@@ -113,7 +113,7 @@ describe('AuditService (real PostgreSQL)', () => {
     const foreign = fx.b.members['b-owner@example.com']!.membershipId;
     await expect(
       prisma.$transaction((tx) =>
-        audit.record(tx, {
+        audit.recordAuditEntry(tx, {
           action: 'x.y',
           entityType: 'x',
           tenantId: fx.a.tenantId,
