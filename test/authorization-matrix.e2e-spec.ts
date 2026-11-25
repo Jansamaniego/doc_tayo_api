@@ -37,6 +37,13 @@ const EXPECTED: Record<string, string[]> = {
   'POST invitations/:invitationId/revoke': ['members.invite'],
   'GET roles': ['members.read'],
   'GET permissions': ['members.read'],
+  'GET patients': ['patients.read'],
+  'GET patients/possible-duplicates': ['patients.read'],
+  'POST patients': ['patients.manage'],
+  'GET patients/:patientId': ['patients.read'],
+  'PATCH patients/:patientId': ['patients.manage'],
+  'POST patients/:patientId/archive': ['patients.manage'],
+  'POST patients/:patientId/unarchive': ['patients.manage'],
 };
 
 /**

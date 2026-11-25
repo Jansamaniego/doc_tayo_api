@@ -1,7 +1,11 @@
 import type { INestApplicationContext } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { appConfig } from '../config/configuration.js';
+import { RequestContext } from '../context/request-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { CreatePatientDto } from '../modules/patients/dto/patient.dto.js';
+import { PatientRecordsService } from '../modules/patients/records/patient-records.service.js';
+import { PatientRegistrationService } from '../modules/patients/registration/patient-registration.service.js';
 import { PasswordHasher } from '../modules/auth/password/password-hasher.js';
 import { TenantOnboardingService } from '../modules/tenants/tenant-onboarding.service.js';
 
@@ -17,11 +21,136 @@ export const DEV_SEED = {
   ownerFullName: 'Dr. Olivia Owner',
   receptionistEmail: 'reception@sunrise.test',
   receptionistFullName: 'Rhea Receptionist',
+  clinicAdminEmail: 'clinic-admin@sunrise.test',
+  clinicAdminFullName: 'Ada Admin',
+  doctorEmail: 'doctor@sunrise.test',
+  doctorFullName: 'Dr. Dan Doctor',
   platformAdminEmail: 'admin@doctayo.test',
   platformAdminFullName: 'Pat Platform',
   secondBranchName: 'Quezon City Annex',
+  // A second clinic, and one account that belongs to both (to try the clinic picker and switcher).
+  secondClinicName: 'Lakeside Family Clinic',
+  secondClinicSlug: 'lakeside-clinic',
+  secondClinicOwnerEmail: 'owner@lakeside.test',
+  secondClinicOwnerFullName: 'Dr. Lia Lakeside',
+  multiClinicEmail: 'multi@doctayo.test',
+  multiClinicFullName: 'Maya Multi',
   password: 'dev-password-change-me-123',
 } as const;
+
+/** A sample patient; the e-mail (always `@patients.test`) is how the seed recognises it on a re-run. */
+interface SamplePatient extends CreatePatientDto {
+  email: string;
+  /** Archived right after registering (so the screens can show an archived patient). */
+  archived?: boolean;
+}
+
+/**
+ * Sample patients (sub-phase 5.1): accents, a child with a guardian, a likely
+ * duplicate pair (same phone) for the duplicate check, an archived patient.
+ * Registered through the real registration service, so numbers and audit
+ * entries are what the API produces. The service takes validated input, so
+ * phone numbers are written in their stored (E.164) form here.
+ */
+export const DEV_SEED_PATIENTS: {
+  sunrise: SamplePatient[];
+  lakeside: SamplePatient[];
+} = {
+  sunrise: [
+    {
+      firstName: 'Juan',
+      lastName: 'Dela Cruz',
+      sex: 'male',
+      birthDate: '1985-03-14',
+      phone: '+639171234567',
+      email: 'juan.delacruz@patients.test',
+      city: 'Quezon City',
+      notes: 'Prefers Tagalog.',
+    },
+    {
+      firstName: 'Maria',
+      lastName: 'Santos',
+      sex: 'female',
+      birthDate: '1990-05-01',
+      phone: '+639181112222',
+      email: 'maria.santos@patients.test',
+      allergies: 'Penicillin',
+    },
+    {
+      firstName: 'Maria',
+      middleName: 'Theresa',
+      lastName: 'Santos',
+      sex: 'female',
+      birthDate: '1990-05-01',
+      phone: '+639181112222',
+      email: 'maria.theresa.santos@patients.test',
+    },
+    {
+      firstName: 'José',
+      lastName: 'Peña',
+      sex: 'male',
+      birthDate: '1972-11-30',
+      phone: '+639193334444',
+      email: 'jose.pena@patients.test',
+      city: 'Pasig',
+    },
+    {
+      firstName: 'Angela',
+      lastName: 'Reyes',
+      sex: 'female',
+      birthDate: '2024-08-10',
+      guardianName: 'Carmen Reyes',
+      guardianPhone: '+639175550001',
+      email: 'angela.reyes@patients.test',
+    },
+    {
+      firstName: 'Pedro',
+      lastName: 'Bautista',
+      suffix: 'Jr.',
+      sex: 'male',
+      birthDate: '1960-01-20',
+      phone: '+639205556666',
+      email: 'pedro.bautista@patients.test',
+      city: 'Pasig',
+    },
+    {
+      firstName: 'Lourdes',
+      lastName: 'Navarro',
+      sex: 'female',
+      birthDate: '1948-07-07',
+      email: 'lourdes.navarro@patients.test',
+      notes: 'Senior citizen. Prefers a morning appointment.',
+    },
+    {
+      firstName: 'Ramon',
+      lastName: 'Villanueva',
+      sex: 'male',
+      birthDate: '1995-12-25',
+      phone: '+639217778888',
+      email: 'ramon.villanueva@patients.test',
+      archived: true,
+    },
+  ],
+  lakeside: [
+    {
+      firstName: 'Liza',
+      lastName: 'Mendoza',
+      sex: 'female',
+      birthDate: '1988-02-02',
+      phone: '+639177770001',
+      email: 'liza.mendoza@patients.test',
+    },
+    {
+      firstName: 'Carlo',
+      lastName: 'Mendoza',
+      sex: 'male',
+      birthDate: '2015-06-06',
+      guardianName: 'Liza Mendoza',
+      guardianPhone: '+639177770001',
+      email: 'carlo.mendoza@patients.test',
+    },
+  ],
+};
 
 export interface SeedResult {
   /** False when the clinic already existed (nothing duplicated). */
@@ -36,10 +165,14 @@ export function assertDevelopmentOnly(env: string): void {
 }
 
 /**
- * Creates (or completes) the development clinic: an active owner, an active
- * receptionist (a restricted role), a second branch, and a platform admin with
- * no clinic (for the /admin screens). Safe to run repeatedly:
- * every step checks before it creates, and the known passwords are re-applied.
+ * Creates (or completes) the development clinic: an active owner, a clinic
+ * admin, a doctor and a receptionist, a second branch, and a platform admin
+ * with no clinic (for the /admin screens). A second clinic with its own owner
+ * is added too, plus one account that works in both (clinic admin in the
+ * first, doctor in the second) so the clinic picker and switcher can be tried.
+ * Safe to run repeatedly: every step
+ * checks before it creates, the known passwords are re-applied, and a seeded
+ * staff member who was suspended, removed or given other roles is put back.
  */
 export async function seedDev(
   app: INestApplicationContext,
@@ -52,72 +185,41 @@ export async function seedDev(
   const passwordHash = await app.get(PasswordHasher).hash(DEV_SEED.password);
   const now = new Date();
 
-  const existing = await prisma.tenant.findUnique({
-    where: { slug: DEV_SEED.clinicSlug },
-    select: { id: true },
-  });
-  const onboarded = existing
-    ? undefined
-    : await onboarding.onboard(
-        {
-          name: DEV_SEED.clinicName,
-          slug: DEV_SEED.clinicSlug,
-          ownerEmail: DEV_SEED.ownerEmail,
-          ownerFullName: DEV_SEED.ownerFullName,
-        },
-        { userId: null },
-      );
-  const tenantId = (existing?.id ?? onboarded?.tenantId)!;
-
-  // The owner is activated directly, so the emailed setup link is not needed.
-  const owner = await prisma.user.update({
-    where: { email: DEV_SEED.ownerEmail },
-    data: {
-      status: 'active',
-      passwordHash,
-      passwordChangedAt: now,
-      emailVerifiedAt: now,
+  const { tenantId, created } = await ensureClinic({
+    prisma,
+    onboarding,
+    passwordHash,
+    now,
+    clinic: {
+      name: DEV_SEED.clinicName,
+      slug: DEV_SEED.clinicSlug,
+      ownerEmail: DEV_SEED.ownerEmail,
+      ownerFullName: DEV_SEED.ownerFullName,
     },
-    select: { id: true },
-  });
-  await prisma.userToken.updateMany({
-    where: { userId: owner.id, type: 'account_setup', usedAt: null },
-    data: { usedAt: now },
   });
 
-  const receptionist = await prisma.user.upsert({
-    where: { email: DEV_SEED.receptionistEmail },
-    update: { status: 'active', passwordHash, passwordChangedAt: now },
-    create: {
+  for (const staffMember of [
+    {
+      email: DEV_SEED.clinicAdminEmail,
+      fullName: DEV_SEED.clinicAdminFullName,
+      roleKey: 'clinic_admin',
+    },
+    {
+      email: DEV_SEED.doctorEmail,
+      fullName: DEV_SEED.doctorFullName,
+      roleKey: 'doctor',
+    },
+    {
       email: DEV_SEED.receptionistEmail,
       fullName: DEV_SEED.receptionistFullName,
-      status: 'active',
-      passwordHash,
-      passwordChangedAt: now,
-      emailVerifiedAt: now,
+      roleKey: 'receptionist',
     },
-    select: { id: true },
-  });
-  const membership = await prisma.tenantMembership.findUnique({
-    where: { tenantId_userId: { tenantId, userId: receptionist.id } },
-    select: { id: true },
-  });
-  if (!membership) {
-    const role = await prisma.role.findUniqueOrThrow({
-      where: { tenantId_key: { tenantId, key: 'receptionist' } },
-      select: { id: true },
-    });
-    const created = await prisma.tenantMembership.create({
-      data: {
-        tenantId,
-        userId: receptionist.id,
-        status: 'active',
-        joinedAt: now,
-      },
-      select: { id: true },
-    });
-    await prisma.membershipRole.create({
-      data: { tenantId, membershipId: created.id, roleId: role.id },
+  ]) {
+    await ensureActiveStaffMember(prisma, {
+      ...staffMember,
+      tenantId,
+      passwordHash,
+      now,
     });
   }
 
@@ -150,5 +252,192 @@ export async function seedDev(
     });
   }
 
-  return { created: !existing, tenantId };
+  const second = await ensureClinic({
+    prisma,
+    onboarding,
+    passwordHash,
+    now,
+    clinic: {
+      name: DEV_SEED.secondClinicName,
+      slug: DEV_SEED.secondClinicSlug,
+      ownerEmail: DEV_SEED.secondClinicOwnerEmail,
+      ownerFullName: DEV_SEED.secondClinicOwnerFullName,
+    },
+  });
+  for (const membership of [
+    { tenantId, roleKey: 'clinic_admin' },
+    { tenantId: second.tenantId, roleKey: 'doctor' },
+  ]) {
+    await ensureActiveStaffMember(prisma, {
+      ...membership,
+      email: DEV_SEED.multiClinicEmail,
+      fullName: DEV_SEED.multiClinicFullName,
+      passwordHash,
+      now,
+    });
+  }
+
+  await ensureSamplePatients(app, {
+    tenantId,
+    registeringEmail: DEV_SEED.ownerEmail,
+    patients: DEV_SEED_PATIENTS.sunrise,
+  });
+  await ensureSamplePatients(app, {
+    tenantId: second.tenantId,
+    registeringEmail: DEV_SEED.secondClinicOwnerEmail,
+    patients: DEV_SEED_PATIENTS.lakeside,
+  });
+
+  return { created, tenantId };
+}
+
+/**
+ * Registers the sample patients that do not exist yet (recognised by e-mail,
+ * archived ones included), as the clinic's owner, inside a request context
+ * like an HTTP request would have. Running it again changes nothing.
+ */
+async function ensureSamplePatients(
+  app: INestApplicationContext,
+  {
+    tenantId,
+    registeringEmail,
+    patients,
+  }: { tenantId: string; registeringEmail: string; patients: SamplePatient[] },
+): Promise<void> {
+  const prisma = app.get(PrismaService);
+  const registration = app.get(PatientRegistrationService);
+  const records = app.get(PatientRecordsService);
+  const registeringMember = await prisma.tenantMembership.findFirstOrThrow({
+    where: { tenantId, user: { email: registeringEmail } },
+    select: { id: true, userId: true },
+  });
+  await RequestContext.run(
+    {
+      tenantId,
+      userId: registeringMember.userId,
+      membershipId: registeringMember.id,
+    },
+    async () => {
+      for (const { archived, ...patient } of patients) {
+        const exists = await prisma.patient.findFirst({
+          where: { tenantId, email: patient.email },
+          select: { id: true },
+        });
+        if (exists) continue;
+        const registered = await registration.registerPatient(patient);
+        if (archived) {
+          await records.archivePatient({
+            patientId: registered.id,
+            dto: {
+              version: registered.version,
+              reason: 'Moved to another clinic',
+            },
+          });
+        }
+      }
+    },
+  );
+}
+
+/**
+ * The clinic, onboarded when it does not exist yet, with its owner activated
+ * directly (the emailed setup link is not needed) and the known password set.
+ */
+async function ensureClinic({
+  prisma,
+  onboarding,
+  passwordHash,
+  now,
+  clinic,
+}: {
+  prisma: PrismaService;
+  onboarding: TenantOnboardingService;
+  passwordHash: string;
+  now: Date;
+  clinic: {
+    name: string;
+    slug: string;
+    ownerEmail: string;
+    ownerFullName: string;
+  };
+}): Promise<{ tenantId: string; created: boolean }> {
+  const existing = await prisma.tenant.findUnique({
+    where: { slug: clinic.slug },
+    select: { id: true },
+  });
+  const onboarded = existing
+    ? undefined
+    : await onboarding.onboard(clinic, { userId: null });
+  const owner = await prisma.user.update({
+    where: { email: clinic.ownerEmail },
+    data: {
+      status: 'active',
+      passwordHash,
+      passwordChangedAt: now,
+      emailVerifiedAt: now,
+    },
+    select: { id: true },
+  });
+  await prisma.userToken.updateMany({
+    where: { userId: owner.id, type: 'account_setup', usedAt: null },
+    data: { usedAt: now },
+  });
+  return {
+    tenantId: (existing?.id ?? onboarded?.tenantId)!,
+    created: !existing,
+  };
+}
+
+/**
+ * An active account with an active membership holding exactly `roleKey`.
+ * Creates what is missing and restores what an earlier session changed.
+ */
+async function ensureActiveStaffMember(
+  prisma: PrismaService,
+  staffMember: {
+    tenantId: string;
+    email: string;
+    fullName: string;
+    roleKey: string;
+    passwordHash: string;
+    now: Date;
+  },
+): Promise<void> {
+  const { tenantId, email, fullName, roleKey, passwordHash, now } = staffMember;
+  const user = await prisma.user.upsert({
+    where: { email },
+    update: { status: 'active', passwordHash, passwordChangedAt: now },
+    create: {
+      email,
+      fullName,
+      status: 'active',
+      passwordHash,
+      passwordChangedAt: now,
+      emailVerifiedAt: now,
+    },
+    select: { id: true },
+  });
+  const seededRole = await prisma.role.findUniqueOrThrow({
+    where: { tenantId_key: { tenantId, key: roleKey } },
+    select: { id: true },
+  });
+  const membership = await prisma.tenantMembership.upsert({
+    where: { tenantId_userId: { tenantId, userId: user.id } },
+    update: { status: 'active', removedAt: null },
+    create: { tenantId, userId: user.id, status: 'active', joinedAt: now },
+    select: { id: true, roles: { select: { roleId: true } } },
+  });
+  const holdsOnlySeededRole =
+    membership.roles.length === 1 &&
+    membership.roles[0]!.roleId === seededRole.id;
+  if (!holdsOnlySeededRole) {
+    await prisma.$transaction([
+      prisma.membershipRole.deleteMany({
+        where: { membershipId: membership.id },
+      }),
+      prisma.membershipRole.create({
+        data: { tenantId, membershipId: membership.id, roleId: seededRole.id },
+      }),
+    ]);
+  }
 }

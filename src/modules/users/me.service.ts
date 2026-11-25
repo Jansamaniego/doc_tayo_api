@@ -3,6 +3,7 @@ import { DomainError } from '../../common/errors/domain-error.js';
 import { Clock } from '../../common/security/clock.js';
 import { RequestContext } from '../../context/request-context.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import type { PlatformRole } from '../../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
 import { SessionService } from '../auth/session/session.service.js';
 import { MembershipResolver } from '../tenancy/membership-resolver.js';
@@ -18,6 +19,8 @@ export interface MeProfile {
   fullName: string;
   emailVerifiedAt: Date | null;
   passwordChangedAt: Date | null;
+  /** Whether the frontend shows the platform-admin tabs (`/admin/*`). */
+  platformRole: PlatformRole;
   activeTenantId: string | null;
   /** Effective permissions in the active tenant (empty when none or not active). */
   permissions: string[];
@@ -55,6 +58,7 @@ export class MeService {
         fullName: true,
         emailVerifiedAt: true,
         passwordChangedAt: true,
+        platformRole: true,
       },
     });
     const activeTenantId = this.context.activeTenantId ?? null;

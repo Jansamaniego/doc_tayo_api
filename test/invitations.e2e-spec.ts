@@ -15,7 +15,11 @@ import {
 import { createOwnerClient, resetTenancyData } from './support/db.js';
 import { deliverMail, mailbox, tokenFromLink } from './support/mail.js';
 import { ResettableThrottlerStorage } from './support/resettable-throttler-storage.js';
-import { type SeededClinic, seedClinic } from './support/tenancy-fixtures.js';
+import {
+  permissionsOfRole,
+  type SeededClinic,
+  seedClinic,
+} from './support/tenancy-fixtures.js';
 import { DAY, MINUTE, TestClock } from './support/test-clock.js';
 
 const API = '/api/v1';
@@ -387,10 +391,7 @@ describe('invitations (real PostgreSQL)', () => {
         .get(`${API}/me`)
         .set('Authorization', `Bearer ${login.body.data.accessToken}`)
         .expect(200);
-      expect(me.body.data.permissions).toEqual([
-        'branches.read',
-        'tenant.read',
-      ]); // nurse
+      expect(me.body.data.permissions).toEqual(permissionsOfRole('nurse'));
 
       const audit = await owner.auditLog.findMany({
         where: { action: 'invitation.accepted' },

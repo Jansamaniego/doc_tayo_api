@@ -28,13 +28,28 @@ Source of truth: `src/modules/access-control/catalog.ts`.
 | `members.read`           | yes   | yes          |        |       |              |
 | `members.invite`         | yes   | yes          |        |       |              |
 | `members.manage`         | yes   | yes          |        |       |              |
+| `patients.read`          | yes   | yes          | yes    | yes   | yes          |
+| `patients.manage`        | yes   | yes          | yes    | yes   | yes          |
+| `directory.read`         | yes   | yes          | yes    | yes   | yes          |
+| `practitioners.manage`   | yes   | yes          |        |       |              |
+| `services.read`          | yes   | yes          | yes    | yes   | yes          |
+| `services.manage`        | yes   | yes          |        |       |              |
+| `appointments.read`      | yes   | yes          | yes    | yes   | yes          |
+| `appointments.manage`    | yes   | yes          | yes    | yes   | yes          |
+| `encounters.read`        |       |              | yes    | yes   |              |
+| `encounters.intake`      |       |              | yes    | yes   |              |
+| `encounters.document`    |       |              | yes    |       |              |
+| `encounters.sign`        |       |              | yes    |       |              |
+| `reference.read`         | yes   | yes          | yes    | yes   | yes          |
+
+Twenty keys: the first seven since Phases 2-4, the other thirteen are the clinical ones added by migration `clinical_permissions` (Phase 5, sub-phase 5.0). **Medical records go to clinical roles only**: owners, clinic admins and receptionists hold no `encounters.*` key, so a non-clinician owner cannot read a consultation. A doctor who also owns the clinic holds both roles (a membership has one to five roles) and keeps full access. A nurse reads records and records intake (complaint, vital signs) but cannot write notes, prescribe or sign. The routes that use them arrive sub-phase by sub-phase: **`patients.read` and `patients.manage` are required by `/patients` since 5.1**; the others are granted but not yet required by any route (5.2 to 5.5). `GET /roles` and `GET /permissions` already list all twenty.
 
 Onboarding materializes the five system roles (`is_system = true`) per tenant from these templates. Custom-role editing is `TODO-LATER L-04`. `test/authorization-matrix.e2e-spec.ts` pins every tenant-scoped route with its permissions and checks it against all five roles with real sign-ins (a new route fails until it is added there).
 
 ## How to add a permission (checklist)
 
 1. Add the key to `PERMISSIONS` and `PERMISSION_DESCRIPTIONS` in `catalog.ts`, and to the role templates that should hold it.
-2. In a **new migration** (never edit an applied one) insert it and grant it to the system roles of **existing** tenants:
+2. In a **new migration** (never edit an applied one) insert it and grant it to the system roles of **existing** tenants (`prisma/migrations/*_clinical_permissions/migration.sql` is the worked example for many keys at once: one `VALUES (role, permission)` list, `is_system` only, `ON CONFLICT DO NOTHING`, so custom roles are left alone and running it twice changes nothing):
    ```sql
    INSERT INTO "permissions" ("id", "key", "description")
    VALUES (gen_random_uuid(), 'patients.read', 'View patients')

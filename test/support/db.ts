@@ -22,6 +22,7 @@ export const createOwnerClient = () =>
 export const createAppClient = () => makeClient(process.env.DATABASE_URL);
 
 const TENANCY_TABLES = [
+  'idempotency_keys',
   'audit_logs',
   'refresh_tokens',
   'sessions',

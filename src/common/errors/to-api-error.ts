@@ -24,6 +24,32 @@ const STATUS_TO_CODE: Record<number, ErrorCode> = {
   503: 'SERVICE_UNAVAILABLE',
 };
 
+/**
+ * `@nestjs/idempotency` rejects with an `HttpException` whose body carries its
+ * own `code`. Each one becomes a catalog error, so the client sees our message
+ * and our envelope. `_REQUIRED` cannot happen (keys are optional) and
+ * `_RECORD_UNREADABLE` would need record encryption, which is not enabled.
+ */
+const IDEMPOTENCY_CODES: Record<string, ErrorCode> = {
+  IDEMPOTENCY_KEY_REUSED: 'IDEMPOTENCY_KEY_REUSED',
+  IDEMPOTENCY_KEY_IN_USE: 'IDEMPOTENCY_KEY_IN_USE',
+  IDEMPOTENCY_KEY_INVALID: 'IDEMPOTENCY_KEY_INVALID',
+  IDEMPOTENCY_KEY_REQUIRED: 'BAD_REQUEST',
+  IDEMPOTENCY_RECORD_UNREADABLE: 'INTERNAL_ERROR',
+};
+
+function idempotencyErrorCode(exception: HttpException): ErrorCode | undefined {
+  const body = exception.getResponse();
+  const packageCode =
+    typeof body === 'object' && body !== null
+      ? (body as { code?: unknown }).code
+      : undefined;
+  return typeof packageCode === 'string' &&
+    Object.hasOwn(IDEMPOTENCY_CODES, packageCode)
+    ? IDEMPOTENCY_CODES[packageCode]
+    : undefined;
+}
+
 const PRISMA_CONNECTION_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017']);
 
 function fromCode(code: ErrorCode, details?: FieldError[]): ApiError {
@@ -91,6 +117,8 @@ export function toApiError(exception: unknown): ApiError {
     ) {
       return fromCode('ROUTE_NOT_FOUND');
     }
+    const idempotencyCode = idempotencyErrorCode(exception);
+    if (idempotencyCode) return fromCode(idempotencyCode);
     // Health checks (Terminus) answer 503 when a dependency is down.
     if (status === HttpStatus.SERVICE_UNAVAILABLE) return fromCode('NOT_READY');
     const code = STATUS_TO_CODE[status];

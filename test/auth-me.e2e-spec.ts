@@ -9,6 +9,7 @@ import {
   type TestUser,
 } from './support/auth.js';
 import { createOwnerClient, resetTenancyData } from './support/db.js';
+import { permissionsOfRole } from './support/tenancy-fixtures.js';
 import { ResettableThrottlerStorage } from './support/resettable-throttler-storage.js';
 import { DAY, TestClock } from './support/test-clock.js';
 
@@ -98,15 +99,33 @@ describe('current user: /me, memberships and sessions (real PostgreSQL)', () => 
         .expect(200);
       const res = await authed('get', '/me', token).expect(200);
       expect(res.body.data.activeTenantId).toBe(a.tenantId);
-      expect(res.body.data.permissions).toEqual([
-        'branches.manage',
-        'branches.read',
-        'members.invite',
-        'members.manage',
-        'members.read',
-        'tenant.read',
-        'tenant.settings.manage',
-      ]);
+      expect(res.body.data.permissions).toEqual(permissionsOfRole('owner'));
+    });
+
+    it('reports platformRole "none" for an ordinary user', async () => {
+      const token = await signIn();
+      const res = await authed('get', '/me', token).expect(200);
+      expect(res.body.data.platformRole).toBe('none');
+    });
+
+    it('reports platformRole "platform_admin" for a platform admin, and follows a change on the next request', async () => {
+      await owner.user.update({
+        where: { id: user.id },
+        data: { platformRole: 'platform_admin' },
+      });
+      const token = await signIn();
+      const asAdmin = await authed('get', '/me', token).expect(200);
+      expect(asAdmin.body.data.platformRole).toBe('platform_admin');
+      // The platform role grants no clinic: nothing selected, no permissions.
+      expect(asAdmin.body.data.activeTenantId).toBeNull();
+      expect(asAdmin.body.data.permissions).toEqual([]);
+
+      await owner.user.update({
+        where: { id: user.id },
+        data: { platformRole: 'none' },
+      });
+      const afterRevoke = await authed('get', '/me', token).expect(200);
+      expect(afterRevoke.body.data.platformRole).toBe('none');
     });
 
     it('permissions are empty once the membership is no longer active', async () => {

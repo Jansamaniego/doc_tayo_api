@@ -221,7 +221,7 @@ All under `/api/v1`. Envelope `{ data }`. Request DTOs with `class-validator`; n
 
 | Method & path | Category | Behavior |
 |---|---|---|
-| `GET /me` | `@TenantNotRequired()` | Profile (`id`, `email`, `fullName`, `emailVerifiedAt`, `passwordChangedAt`), `activeTenantId`, and the effective permissions in the active tenant (via `MembershipResolver`; empty if none or not active). |
+| `GET /me` | `@TenantNotRequired()` | Profile (`id`, `email`, `fullName`, `emailVerifiedAt`, `passwordChangedAt`), `platformRole` (added in Phase 4, plans/03 §18 deviation 15), `activeTenantId`, and the effective permissions in the active tenant (via `MembershipResolver`; empty if none or not active). |
 | `GET /me/memberships` | `@TenantNotRequired()` | Every membership with tenant name and status and role names. Removed memberships excluded. |
 | `POST /me/password` | `@TenantNotRequired()` | Body `currentPassword`, `newPassword`. Wrong current → `400 VALIDATION_FAILED` with field code `PASSWORD_INCORRECT`. Revokes all **other** sessions; enqueues the password-changed email. Throttled. |
 | `GET /me/sessions` | `@TenantNotRequired()` | Active sessions: id, created, last used, user agent, IP, `current: boolean`. |

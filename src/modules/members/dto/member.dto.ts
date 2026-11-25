@@ -33,7 +33,9 @@ export type MemberStatus = (typeof MEMBERSHIP_STATUSES)[number];
 export const MAX_ROLES_PER_MEMBER = 5;
 
 export class MembershipIdParams {
-  @IsUUID() membershipId!: string;
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  membershipId!: string;
 }
 
 export class ListMembersQuery {

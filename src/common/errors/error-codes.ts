@@ -112,6 +112,31 @@ export const ERROR_CODES = {
     status: HttpStatus.FORBIDDEN,
     message: 'You cannot change your own membership this way.',
   },
+  // --- Added in Phase 5.0 (clinical foundations, plans/04 §6.10, §7.5, §7.9) ---
+  VERSION_CONFLICT: {
+    status: HttpStatus.CONFLICT,
+    message:
+      'This record was changed by someone else. Please reload it and try again.',
+  },
+  TENANT_MISMATCH: {
+    status: HttpStatus.CONFLICT,
+    message:
+      'This page is showing a different clinic than your current one. Please reload the page.',
+  },
+  IDEMPOTENCY_KEY_REUSED: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message:
+      'This request was already sent with different details. Please start again.',
+  },
+  IDEMPOTENCY_KEY_IN_USE: {
+    status: HttpStatus.CONFLICT,
+    message:
+      'This request is still being processed. Please wait a moment and try again.',
+  },
+  IDEMPOTENCY_KEY_INVALID: {
+    status: HttpStatus.BAD_REQUEST,
+    message: 'The request key is not valid.',
+  },
   // --- Reserved: cataloged now so the contract is stable; no producer yet ---
   CONFLICT: {
     status: HttpStatus.CONFLICT,

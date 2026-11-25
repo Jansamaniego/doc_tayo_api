@@ -37,6 +37,8 @@ model Tenant {
   auditLogs   AuditLog[]
   sessions    Session[]
   invitations Invitation[]
+  patients    Patient[]
+  counters    TenantCounter[]
 
   rolePermissions RolePermission[]
   membershipRoles MembershipRole[]
@@ -80,6 +82,9 @@ model TenantMembership {
   roles       MembershipRole[]
   auditLogs   AuditLog[]
   invitations Invitation[]
+
+  patientsCreated Patient[] @relation("PatientCreatedBy")
+  patientsUpdated Patient[] @relation("PatientUpdatedBy")
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])

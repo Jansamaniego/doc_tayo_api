@@ -17,10 +17,11 @@ export interface CleanupResult {
   refreshTokens: number;
   deadLetters: number;
   inbox: number;
+  idempotencyKeys: number;
 }
 
 /**
- * Housekeeping (plans/02-authentication.md §8.5). Idempotent, so it is safe to
+ * Housekeeping (plans/02-authentication.md §8.5; idempotency records, plans/04 §7.5). Idempotent, so it is safe to
  * run on several instances without a lock. Expired invitations and audit logs
  * are NEVER deleted (history). Dead letters hold the full payload of emails
  * that could not be delivered (including emailed tokens), so they are purged
@@ -77,6 +78,12 @@ export class CleanupService {
       },
     );
 
+    // Remembered responses can hold patient data and are dead once expired
+    // (an expired lock or record does not exist for the store), so delete at once.
+    const idempotencyKeys = await this.prisma.idempotencyKey.deleteMany({
+      where: { expiresAt: { lt: now } },
+    });
+
     const deadLetters = await this.deadLetters.purge({
       failedBefore: new Date(Date.now() - DEAD_LETTER_RETENTION_DAYS * DAY_MS),
     });
@@ -88,6 +95,7 @@ export class CleanupService {
       refreshTokens,
       deadLetters,
       inbox,
+      idempotencyKeys: idempotencyKeys.count,
     };
     // Counts only: nothing here is personal data.
     this.logger.log({ message: 'cleanup finished', ...cleanupResult });

@@ -59,11 +59,15 @@ class PageQuery {
 }
 
 export class TenantIdParams {
-  @IsUUID() tenantId!: string;
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  tenantId!: string;
 }
 
 export class UserIdParams {
-  @IsUUID() userId!: string;
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  userId!: string;
 }
 
 export class CreateTenantDto {

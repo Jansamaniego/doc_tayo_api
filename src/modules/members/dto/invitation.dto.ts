@@ -17,7 +17,9 @@ import {
 import { PageMetaResponse } from '../../../common/dto/page-meta.dto.js';
 
 export class InvitationIdParams {
-  @IsUUID() invitationId!: string;
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  invitationId!: string;
 }
 
 export class CreateInvitationDto {

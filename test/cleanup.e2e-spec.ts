@@ -193,6 +193,35 @@ describe('daily cleanup of tokens, sessions and outbox rows (real PostgreSQL)', 
     expect(result.inbox).toBe(1);
   });
 
+  // Stored idempotent responses can hold patient data (plans/04 §7.5, §8):
+  // they must not outlive their 24 hours.
+  it('deletes idempotency records that have expired (finished or abandoned), keeps live ones', async () => {
+    const insert = (key: string, expiresAt: Date, finished: boolean) =>
+      owner.$executeRawUnsafe(
+        `INSERT INTO idempotency_keys (key, owner, fingerprint, response, expires_at)
+         VALUES ($1, ${finished ? 'NULL' : 'gen_random_uuid()'}, 'fp',
+                 ${finished ? `'{"status":201}'` : 'NULL'}, $2)`,
+        key,
+        expiresAt,
+      );
+    await owner.$executeRawUnsafe(`TRUNCATE idempotency_keys`);
+    await insert('live-record', ahead(DAY), true);
+    await insert('live-lock', ahead(60_000), false);
+    await insert('expired-record', ago(1000), true);
+    await insert('abandoned-lock', ago(DAY), false);
+
+    const result = await cleanup.deleteExpiredRecords();
+
+    const remaining = await owner.$queryRawUnsafe<{ key: string }[]>(
+      `SELECT key FROM idempotency_keys ORDER BY key`,
+    );
+    expect(remaining.map((row) => row.key)).toEqual([
+      'live-lock',
+      'live-record',
+    ]);
+    expect(result.idempotencyKeys).toBe(2);
+  });
+
   it('is idempotent: a second run deletes nothing and does not fail', async () => {
     await userToken('expired', { expiresAt: ago(DAY) });
     await session({ revokedAt: ago(31 * DAY) });
@@ -203,6 +232,7 @@ describe('daily cleanup of tokens, sessions and outbox rows (real PostgreSQL)', 
       refreshTokens: 0,
       deadLetters: 0,
       inbox: 0,
+      idempotencyKeys: 0,
     });
   });
 

@@ -1,6 +1,17 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { ROLE_TEMPLATES } from '../../src/modules/access-control/catalog.js';
 
+/**
+ * The permission keys a system role holds, sorted (as `GET /me` lists them).
+ * Tests read the role templates instead of repeating a literal list that goes
+ * stale whenever a phase adds permissions; `catalog.spec.ts` pins the table.
+ */
+export function permissionsOfRole(roleKey: string): string[] {
+  const template = ROLE_TEMPLATES.find((role) => role.key === roleKey);
+  if (!template) throw new Error(`No role template "${roleKey}".`);
+  return [...template.permissions].sort();
+}
+
 export interface SeedMember {
   email: string;
   /** Role keys from ROLE_TEMPLATES. */

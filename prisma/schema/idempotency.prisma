@@ -1,0 +1,21 @@
+// Records behind `Idempotency-Key` (plans/04-core-clinic-apis.md §7.5). A global
+// table, deliberately not in the tenant-owned registry: the package composes
+// `key` from a scope (`<tenantId>:<userId>`) and the client's key, so one
+// caller can never reach another's record. The atomic operations are raw SQL in
+// `PostgresIdempotencyStore`; Prisma only needs the model so migrations do not
+// drift and the nightly cleanup can delete expired rows.
+//
+// A row is either an in-flight lock (`owner` set, `response` empty) or a
+// completed record (`response` set, no `owner`); a check constraint enforces it.
+
+model IdempotencyKey {
+  key         String   @id
+  owner       String?
+  fingerprint String
+  response    String?
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}

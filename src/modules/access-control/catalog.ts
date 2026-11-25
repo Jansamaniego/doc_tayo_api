@@ -11,6 +11,20 @@ export const PERMISSIONS = {
   MEMBERS_INVITE: 'members.invite',
   MEMBERS_READ: 'members.read',
   MEMBERS_MANAGE: 'members.manage',
+  // Clinical (Phase 5, plans/04 §5)
+  PATIENTS_READ: 'patients.read',
+  PATIENTS_MANAGE: 'patients.manage',
+  DIRECTORY_READ: 'directory.read',
+  PRACTITIONERS_MANAGE: 'practitioners.manage',
+  SERVICES_READ: 'services.read',
+  SERVICES_MANAGE: 'services.manage',
+  APPOINTMENTS_READ: 'appointments.read',
+  APPOINTMENTS_MANAGE: 'appointments.manage',
+  ENCOUNTERS_READ: 'encounters.read',
+  ENCOUNTERS_INTAKE: 'encounters.intake',
+  ENCOUNTERS_DOCUMENT: 'encounters.document',
+  ENCOUNTERS_SIGN: 'encounters.sign',
+  REFERENCE_READ: 'reference.read',
 } as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -26,6 +40,21 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, string> = {
   'members.invite': 'Invite staff to the clinic',
   'members.read': 'View staff, invitations and roles',
   'members.manage': 'Change staff roles and suspend or remove staff',
+  'patients.read': 'View and search patients',
+  'patients.manage': 'Register, edit and archive patients',
+  'directory.read': 'View the staff directory and doctor availability',
+  'practitioners.manage': 'Manage doctor profiles and schedules',
+  'services.read': 'View the services catalog',
+  'services.manage': 'Create and edit services',
+  'appointments.read': 'View appointments',
+  'appointments.manage': 'Book, move, cancel and check in appointments',
+  'encounters.read': 'Read consultations and medical records',
+  'encounters.intake':
+    'Start consultations and record complaints and vital signs',
+  'encounters.document':
+    'Write consultation notes, diagnoses and prescriptions',
+  'encounters.sign': 'Sign, amend and void consultations',
+  'reference.read': 'Look up reference data such as ICD-10 codes',
 };
 
 export interface RoleTemplate {
@@ -34,15 +63,68 @@ export interface RoleTemplate {
   permissions: readonly PermissionKey[];
 }
 
-const READ_ONLY: readonly PermissionKey[] = [
+/** What every clinic role may do with the clinic itself. */
+const CLINIC_READ_ACCESS: readonly PermissionKey[] = [
   PERMISSIONS.TENANT_READ,
   PERMISSIONS.BRANCHES_READ,
 ];
 
+/** Front-desk work that every role in the clinic shares. */
+const FRONT_DESK_ACCESS: readonly PermissionKey[] = [
+  PERMISSIONS.PATIENTS_READ,
+  PERMISSIONS.PATIENTS_MANAGE,
+  PERMISSIONS.DIRECTORY_READ,
+  PERMISSIONS.SERVICES_READ,
+  PERMISSIONS.APPOINTMENTS_READ,
+  PERMISSIONS.APPOINTMENTS_MANAGE,
+  PERMISSIONS.REFERENCE_READ,
+];
+
+/**
+ * Medical records go to clinical roles only (plans/04 D2). Owners, clinic
+ * admins and receptionists never hold these; a doctor who also owns the clinic
+ * holds both roles (a membership has one to five roles).
+ */
+const MEDICAL_RECORD_PERMISSIONS: readonly PermissionKey[] = [
+  PERMISSIONS.ENCOUNTERS_READ,
+  PERMISSIONS.ENCOUNTERS_INTAKE,
+  PERMISSIONS.ENCOUNTERS_DOCUMENT,
+  PERMISSIONS.ENCOUNTERS_SIGN,
+];
+
+const ADMINISTRATION_ACCESS: readonly PermissionKey[] = PERMISSION_KEYS.filter(
+  (permission) => !MEDICAL_RECORD_PERMISSIONS.includes(permission),
+);
+
 export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
-  { key: 'owner', name: 'Owner', permissions: PERMISSION_KEYS },
-  { key: 'clinic_admin', name: 'Clinic Admin', permissions: PERMISSION_KEYS },
-  { key: 'doctor', name: 'Doctor', permissions: READ_ONLY },
-  { key: 'nurse', name: 'Nurse', permissions: READ_ONLY },
-  { key: 'receptionist', name: 'Receptionist', permissions: READ_ONLY },
+  { key: 'owner', name: 'Owner', permissions: ADMINISTRATION_ACCESS },
+  {
+    key: 'clinic_admin',
+    name: 'Clinic Admin',
+    permissions: ADMINISTRATION_ACCESS,
+  },
+  {
+    key: 'doctor',
+    name: 'Doctor',
+    permissions: [
+      ...CLINIC_READ_ACCESS,
+      ...FRONT_DESK_ACCESS,
+      ...MEDICAL_RECORD_PERMISSIONS,
+    ],
+  },
+  {
+    key: 'nurse',
+    name: 'Nurse',
+    permissions: [
+      ...CLINIC_READ_ACCESS,
+      ...FRONT_DESK_ACCESS,
+      PERMISSIONS.ENCOUNTERS_READ,
+      PERMISSIONS.ENCOUNTERS_INTAKE,
+    ],
+  },
+  {
+    key: 'receptionist',
+    name: 'Receptionist',
+    permissions: [...CLINIC_READ_ACCESS, ...FRONT_DESK_ACCESS],
+  },
 ];

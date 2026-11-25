@@ -31,6 +31,11 @@ import {
 export const API_PREFIX = 'api';
 export const DOCS_PATH = `${API_PREFIX}/docs`;
 const JSON_BODY_LIMIT = '1mb';
+const NO_STORE_PATH_PREFIXES = [
+  `/${API_PREFIX}/v1/auth/`,
+  `/${API_PREFIX}/v1/me`,
+  `/${API_PREFIX}/v1/patients`,
+];
 
 /**
  * The OpenAPI document of the running app (paths include the global prefix and
@@ -102,13 +107,12 @@ export function applyAppSetup(app: NestExpressApplication): void {
       : strictHelmet(req, res, next),
   );
 
-  // Responses that carry or reveal credentials must never be cached by the
-  // browser or a proxy: every sign-in endpoint and the signed-in user's account.
+  // Responses that carry or reveal credentials or patient data must never be
+  // cached by the browser or a proxy: every sign-in endpoint, the signed-in
+  // user's account and the patient routes (plans/04 §8; later: appointments,
+  // encounters, directory).
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (
-      req.path.startsWith(`/${API_PREFIX}/v1/auth/`) ||
-      req.path.startsWith(`/${API_PREFIX}/v1/me`)
-    ) {
+    if (NO_STORE_PATH_PREFIXES.some((prefix) => req.path.startsWith(prefix))) {
       res.setHeader('Cache-Control', 'no-store');
     }
     next();
@@ -122,6 +126,7 @@ export function applyAppSetup(app: NestExpressApplication): void {
       'Authorization',
       'X-Request-Id',
       'Idempotency-Key',
+      'X-Expected-Tenant-Id',
     ],
     // Browsers hide other response headers from cross-origin code, and the
     // frontend needs Retry-After to tell a throttled user how long to wait.

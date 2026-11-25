@@ -2,9 +2,10 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
-import { DEV_SEED, seedDev } from '../src/dev/seed.js';
+import { DEV_SEED, DEV_SEED_PATIENTS, seedDev } from '../src/dev/seed.js';
 import { createTestApp } from './setup/create-test-app.js';
 import { createOwnerClient, resetTenancyData } from './support/db.js';
+import { permissionsOfRole } from './support/tenancy-fixtures.js';
 import { ResettableThrottlerStorage } from './support/resettable-throttler-storage.js';
 
 describe('development seed (real PostgreSQL)', () => {
@@ -69,12 +70,124 @@ describe('development seed (real PostgreSQL)', () => {
       .get('/api/v1/me')
       .set(auth)
       .expect(200);
-    expect(me.body.data.permissions).toEqual(['branches.read', 'tenant.read']);
+    expect(me.body.data.permissions).toEqual(permissionsOfRole('receptionist'));
     await request(app.getHttpServer())
       .post('/api/v1/branches')
       .set(auth)
       .send({ name: 'Nope' })
       .expect(403);
+  });
+
+  it('also creates a clinic admin who manages staff but is not an owner', async () => {
+    await seedDev(app);
+    const res = await login(DEV_SEED.clinicAdminEmail).expect(200);
+    expect(res.body.data.memberships).toEqual([
+      expect.objectContaining({
+        tenantName: DEV_SEED.clinicName,
+        roles: [{ key: 'clinic_admin', name: 'Clinic Admin' }],
+      }),
+    ]);
+    const auth = {
+      Authorization: `Bearer ${res.body.data.accessToken as string}`,
+    };
+    const me = await request(app.getHttpServer())
+      .get('/api/v1/me')
+      .set(auth)
+      .expect(200);
+    expect(me.body.data.permissions).toEqual(
+      expect.arrayContaining([
+        'members.read',
+        'members.manage',
+        'members.invite',
+      ]),
+    );
+    const members = await request(app.getHttpServer())
+      .get('/api/v1/members')
+      .set(auth)
+      .expect(200);
+    expect(
+      members.body.data.map((m: { email: string }) => m.email).sort(),
+    ).toEqual(
+      [
+        DEV_SEED.ownerEmail,
+        DEV_SEED.clinicAdminEmail,
+        DEV_SEED.doctorEmail,
+        DEV_SEED.receptionistEmail,
+        DEV_SEED.multiClinicEmail,
+      ].sort(),
+    );
+  });
+
+  it('also creates a doctor, who has no access to the staff screens', async () => {
+    await seedDev(app);
+    const res = await login(DEV_SEED.doctorEmail).expect(200);
+    expect(res.body.data.memberships).toEqual([
+      expect.objectContaining({ roles: [{ key: 'doctor', name: 'Doctor' }] }),
+    ]);
+    const auth = {
+      Authorization: `Bearer ${res.body.data.accessToken as string}`,
+    };
+    const me = await request(app.getHttpServer())
+      .get('/api/v1/me')
+      .set(auth)
+      .expect(200);
+    expect(me.body.data.permissions).toEqual(permissionsOfRole('doctor'));
+    await request(app.getHttpServer())
+      .get('/api/v1/members')
+      .set(auth)
+      .expect(403);
+  });
+
+  it('running again restores a seeded member who was suspended, removed or re-roled', async () => {
+    const { tenantId } = await seedDev(app);
+    const membershipOf = (email: string) =>
+      owner.tenantMembership.findFirstOrThrow({
+        where: { tenantId, user: { email } },
+        select: {
+          id: true,
+          status: true,
+          removedAt: true,
+          roles: { select: { role: { select: { key: true } } } },
+        },
+      });
+    const doctorMembership = await membershipOf(DEV_SEED.doctorEmail);
+    const nurseRole = await owner.role.findUniqueOrThrow({
+      where: { tenantId_key: { tenantId, key: 'nurse' } },
+    });
+    await owner.tenantMembership.update({
+      where: { id: doctorMembership.id },
+      data: { status: 'suspended' },
+    });
+    await owner.membershipRole.deleteMany({
+      where: { membershipId: doctorMembership.id },
+    });
+    await owner.membershipRole.create({
+      data: {
+        tenantId,
+        membershipId: doctorMembership.id,
+        roleId: nurseRole.id,
+      },
+    });
+    const clinicAdminMembership = await membershipOf(DEV_SEED.clinicAdminEmail);
+    await owner.tenantMembership.update({
+      where: { id: clinicAdminMembership.id },
+      data: { status: 'removed', removedAt: new Date() },
+    });
+
+    await seedDev(app);
+
+    for (const [email, roleKey] of [
+      [DEV_SEED.doctorEmail, 'doctor'],
+      [DEV_SEED.clinicAdminEmail, 'clinic_admin'],
+      [DEV_SEED.receptionistEmail, 'receptionist'],
+    ] as const) {
+      const restored = await membershipOf(email);
+      expect(restored.status).toBe('active');
+      expect(restored.removedAt).toBeNull();
+      expect(restored.roles.map((link) => link.role.key)).toEqual([roleKey]);
+    }
+    await login(DEV_SEED.doctorEmail).expect(200);
+    await login(DEV_SEED.clinicAdminEmail).expect(200);
   });
 
   it('also creates a platform admin who reaches /admin but no clinic', async () => {
@@ -90,17 +203,102 @@ describe('development seed (real PostgreSQL)', () => {
       .expect(200);
   });
 
+  it('also creates a second clinic with its own active owner, so there is a clinic to switch to', async () => {
+    await seedDev(app);
+    const res = await login(DEV_SEED.secondClinicOwnerEmail).expect(200);
+    expect(res.body.data.memberships).toEqual([
+      expect.objectContaining({
+        tenantName: DEV_SEED.secondClinicName,
+        roles: [{ key: 'owner', name: 'Owner' }],
+      }),
+    ]);
+    const auth = {
+      Authorization: `Bearer ${res.body.data.accessToken as string}`,
+    };
+    const members = await request(app.getHttpServer())
+      .get('/api/v1/members')
+      .set(auth)
+      .expect(200);
+    // Another clinic's people never show up here.
+    expect(
+      members.body.data.map((m: { email: string }) => m.email).sort(),
+    ).toEqual(
+      [DEV_SEED.secondClinicOwnerEmail, DEV_SEED.multiClinicEmail].sort(),
+    );
+  });
+
+  it('also creates one account that belongs to both clinics, with a different role in each', async () => {
+    await seedDev(app);
+    const res = await login(DEV_SEED.multiClinicEmail).expect(200);
+    // Two clinics, so nothing is chosen for them: they pick one.
+    expect(res.body.data.activeTenantId).toBeNull();
+    const memberships = res.body.data.memberships as {
+      tenantName: string;
+      roles: { key: string }[];
+    }[];
+    const rolesByClinic = Object.fromEntries(
+      memberships.map((m) => [m.tenantName, m.roles.map((r) => r.key)]),
+    );
+    expect(rolesByClinic).toEqual({
+      [DEV_SEED.clinicName]: ['clinic_admin'],
+      [DEV_SEED.secondClinicName]: ['doctor'],
+    });
+
+    const auth = {
+      Authorization: `Bearer ${res.body.data.accessToken as string}`,
+    };
+    const list = await request(app.getHttpServer())
+      .get('/api/v1/me/memberships')
+      .set(auth)
+      .expect(200);
+    const clinicId = (name: string): string =>
+      (list.body.data as { tenantId: string; tenantName: string }[]).find(
+        (m) => m.tenantName === name,
+      )!.tenantId;
+    const permissionsIn = async (tenantId: string) => {
+      const switched = await request(app.getHttpServer())
+        .post('/api/v1/auth/switch-tenant')
+        .set(auth)
+        .send({ tenantId })
+        .expect(200);
+      return switched.body.data.permissions as string[];
+    };
+    expect(await permissionsIn(clinicId(DEV_SEED.clinicName))).toContain(
+      'members.manage',
+    );
+    expect(await permissionsIn(clinicId(DEV_SEED.secondClinicName))).toEqual(
+      permissionsOfRole('doctor'),
+    );
+  });
+
+  it('running again puts the shared account back in both clinics', async () => {
+    await seedDev(app);
+    await owner.tenantMembership.updateMany({
+      where: { user: { email: DEV_SEED.multiClinicEmail } },
+      data: { status: 'removed', removedAt: new Date() },
+    });
+    await seedDev(app);
+    const res = await login(DEV_SEED.multiClinicEmail).expect(200);
+    expect(res.body.data.memberships).toHaveLength(2);
+  });
+
   it('is idempotent: running again creates nothing new and the logins still work', async () => {
     const first = await seedDev(app);
     const second = await seedDev(app);
     expect(second.created).toBe(false);
     expect(second.tenantId).toBe(first.tenantId);
-    expect(await owner.tenant.count()).toBe(1);
-    expect(await owner.user.count()).toBe(3);
-    expect(await owner.branch.count()).toBe(2);
+    expect(await owner.tenant.count()).toBe(2);
+    expect(await owner.user.count()).toBe(7);
+    expect(await owner.tenantMembership.count()).toBe(7);
+    expect(await owner.membershipRole.count()).toBe(7);
+    expect(await owner.branch.count()).toBe(3);
     await login(DEV_SEED.ownerEmail).expect(200);
     await login(DEV_SEED.receptionistEmail).expect(200);
+    await login(DEV_SEED.clinicAdminEmail).expect(200);
+    await login(DEV_SEED.doctorEmail).expect(200);
     await login(DEV_SEED.platformAdminEmail).expect(200);
+    await login(DEV_SEED.secondClinicOwnerEmail).expect(200);
+    await login(DEV_SEED.multiClinicEmail).expect(200);
   });
 
   it('leaves no usable setup link behind (the owner is already active)', async () => {
@@ -109,5 +307,76 @@ describe('development seed (real PostgreSQL)', () => {
       where: { type: 'account_setup', usedAt: null },
     });
     expect(open).toBe(0);
+  });
+
+  describe('sample patients (sub-phase 5.1)', () => {
+    const patientsOf = (slug: string) =>
+      owner.patient.findMany({
+        where: { tenant: { slug } },
+        orderBy: { patientNumber: 'asc' },
+      });
+
+    it('registers the sample patients in both clinics through the real registration, numbered from P-000001', async () => {
+      await seedDev(app);
+      const sunrise = await patientsOf(DEV_SEED.clinicSlug);
+      const lakeside = await patientsOf(DEV_SEED.secondClinicSlug);
+
+      expect(sunrise).toHaveLength(DEV_SEED_PATIENTS.sunrise.length);
+      expect(lakeside).toHaveLength(DEV_SEED_PATIENTS.lakeside.length);
+      expect(sunrise.map((p) => p.patientNumber)).toEqual(
+        sunrise.map((_, index) => `P-${String(index + 1).padStart(6, '0')}`),
+      );
+      expect(lakeside[0]!.patientNumber).toBe('P-000001');
+      // Variety the screens need: an accented name, a child with a guardian,
+      // a pair that is a likely duplicate, and one archived patient.
+      expect(sunrise.some((p) => /[ñé]/i.test(p.firstName + p.lastName))).toBe(
+        true,
+      );
+      expect(sunrise.some((p) => p.guardianName !== null)).toBe(true);
+      expect(sunrise.filter((p) => p.archivedAt !== null)).toHaveLength(1);
+      const phones = sunrise.map((p) => p.phone).filter(Boolean);
+      expect(new Set(phones).size).toBeLessThan(phones.length);
+      // Registered by the real service: audited, and by a real member.
+      expect(
+        await owner.auditLog.count({ where: { action: 'patient.registered' } }),
+      ).toBe(sunrise.length + lakeside.length);
+      expect(sunrise.every((p) => p.createdByMembershipId)).toBe(true);
+    });
+
+    it('running again creates nothing new and keeps every number', async () => {
+      await seedDev(app);
+      const before = await owner.patient.findMany({
+        orderBy: [{ tenantId: 'asc' }, { patientNumber: 'asc' }],
+      });
+      await seedDev(app);
+      const after = await owner.patient.findMany({
+        orderBy: [{ tenantId: 'asc' }, { patientNumber: 'asc' }],
+      });
+      expect(after).toEqual(before);
+    });
+
+    it('a seeded patient who was archived by hand keeps the seed idempotent (no re-registration)', async () => {
+      await seedDev(app);
+      await owner.patient.updateMany({
+        where: { email: { endsWith: '@patients.test' }, archivedAt: null },
+        data: { archivedAt: new Date(), archiveReason: 'test' },
+      });
+      await seedDev(app);
+      expect(await owner.patient.count()).toBe(
+        DEV_SEED_PATIENTS.sunrise.length + DEV_SEED_PATIENTS.lakeside.length,
+      );
+    });
+
+    it('a doctor of the clinic can find them through the API', async () => {
+      await seedDev(app);
+      const res = await login(DEV_SEED.doctorEmail).expect(200);
+      const list = await request(app.getHttpServer())
+        .get('/api/v1/patients')
+        .set('Authorization', `Bearer ${res.body.data.accessToken as string}`)
+        .expect(200);
+      expect(list.body.meta.totalItems).toBe(
+        DEV_SEED_PATIENTS.sunrise.filter((p) => !p.archived).length,
+      );
+    });
   });
 });

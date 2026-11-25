@@ -2,7 +2,7 @@
 
 Backend for DocTayo, a multi-tenant clinic management system. NestJS 12 · TypeScript (ESM) · Prisma 7 · PostgreSQL 17 · REST under `/api/v1`.
 
-The master roadmap is [`plan.md`](plan.md); this repository is currently at the end of **Phase 3 (authentication)**, specified in [`plans/02-authentication.md`](plans/02-authentication.md) (Phase 1: [`plans/00-project-foundation.md`](plans/00-project-foundation.md); Phase 2: [`plans/01-multitenancy.md`](plans/01-multitenancy.md)). Frontend work lives in a separate project.
+The master roadmap is [`plan.md`](plan.md); this repository is in **Phase 5 (core clinic APIs)**, specified in [`plans/04-core-clinic-apis.md`](plans/04-core-clinic-apis.md): sub-phase 5.0 (clinical foundations) is done, the clinical endpoints follow sub-phase by sub-phase. Done before it: Phase 4, user management and authorization ([`plans/03-user-management-and-authorization.md`](plans/03-user-management-and-authorization.md)); Phase 3, authentication ([`plans/02-authentication.md`](plans/02-authentication.md)); Phase 2: [`plans/01-multitenancy.md`](plans/01-multitenancy.md); Phase 1: [`plans/00-project-foundation.md`](plans/00-project-foundation.md). Frontend work lives in a separate project.
 
 ## Quick start
 
@@ -37,7 +37,7 @@ open http://localhost:3000/api/docs   # Swagger UI (non-production)
 | `test:e2e` | End-to-end tests against the real `doc_tayo_test` database |
 | `docker:build` / `docker:up` / `docker:migrate` / `docker:down` | Build the image / start the API + Postgres in Docker / apply migrations in Docker / stop (see [Docker guide](docs/docker.md)) |
 | `db:bootstrap` | One-time idempotent setup of roles, databases and grants (needs `DB_ADMIN_URL`) |
-| `db:seed:dev` | Builds, then creates the development clinic (owner and receptionist) and a platform admin, all with a known password. Refuses to run in production; safe to repeat |
+| `db:seed:dev` | Builds, then creates the development clinic (owner, clinic admin, doctor, receptionist), a second clinic, a platform admin and sample patients (8 in the first clinic, 2 in the second), all with a known password. Refuses to run in production; safe to repeat (it also puts the seeded staff back to active with their original role) |
 | `admin:grant` | `npm run admin:grant -- <email>`: builds, then gives an existing account the platform-admin role (the only way to grant it; audited, idempotent) |
 | `openapi:export` | Builds, then writes the API contract to `docs/openapi.json` (no database needed). A test fails when the committed file is stale |
 | `db:generate` | `prisma generate` |
@@ -49,7 +49,7 @@ open http://localhost:3000/api/docs   # Swagger UI (non-production)
 - [Docker guide](docs/docker.md) (what it is, explained at two levels, and how to run it)
 - [Environment variables](docs/environment.md)
 - [Authentication, sessions, email](docs/authentication.md)
-- **Frontend developers:** [Frontend integration guide](docs/frontend-integration.md) and the API contract [`docs/openapi.json`](docs/openapi.json)
+- **Frontend developers:** [Frontend integration guide](docs/frontend-integration.md) and the API contract [`docs/openapi.json`](docs/openapi.json); staff, invitations and account screens (Phase 4): [Staff management integration guide](docs/staff-management-integration.md); platform-admin tabs (Clinics, Users): [Platform-admin integration guide](docs/platform-admin-integration.md); patients and the other clinical screens (Phase 5, per sub-phase): [Clinical integration guide](docs/clinical-integration.md)
 - [Database, roles and migrations](docs/database.md)
 - [API conventions](docs/api-conventions.md) · [Error codes](docs/error-codes.md)
 - [Architecture](docs/architecture.md) · [Authorization](docs/authorization.md) · [Multi-tenancy](docs/multitenancy.md) · [Security & privacy notes](docs/security-privacy.md)

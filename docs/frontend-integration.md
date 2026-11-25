@@ -13,12 +13,17 @@ Read next, as needed: [authentication.md](authentication.md) (why it works this 
 | `GET /me`, `PATCH /me` (name), `/me/memberships`, `/me/sessions`, `DELETE /me/sessions/:id` | **Available** |
 | Email change: `POST /me/email`, then `POST /auth/email/verify` from the emailed link | **Available** |
 | Clinic profile (`GET/PATCH /tenant`) and branches (list, create, view, edit) | **Available** |
-| Staff: list, view, change roles and job title, suspend, reactivate, remove (`/members`) | **Available** (`members.read` / `members.manage`) |
-| Invitations: list, invite, resend, revoke (`/invitations`) | **Available** (`members.read` to list; `members.invite` for the rest) |
+| Staff: list, view, change roles and job title, suspend, reactivate, remove (`/members`) | **Available** (`members.read` / `members.manage`; [staff-management-integration.md](staff-management-integration.md)) |
+| Invitations: list, invite, resend, revoke (`/invitations`) | **Available** (`members.read` to list; `members.invite` for the rest; [staff-management-integration.md](staff-management-integration.md)) |
 | Roles and permissions for the staff screens (`GET /roles`, `GET /permissions`) | **Available** (`members.read`) |
-| Platform admin: create clinics, clinic status, account status (`/admin/*`) | **Available** to platform admins only (section 9) |
+| Platform admin tabs: Clinics and Users (`/admin/*`) | **Available** to platform admins only ([platform-admin-integration.md](platform-admin-integration.md)) |
 | A phone number on the profile | **Not available** (`TODO-LATER L-01` in `later.md`) |
-| Patients, appointments, encounters, prescriptions, billing | **Not available** (Phases 5–6) |
+| Patients: list, search, possible duplicates, register, view, edit, archive, restore (`/patients`) | **Available** (`patients.read` / `patients.manage`, held by all five default roles; [clinical-integration.md](clinical-integration.md)) |
+| Practitioners, staff directory, services, appointments, consultations, prescriptions | **Not available yet** (Phase 5 sub-phases 5.2 to 5.5; each is announced here when its endpoints and its part of the clinical guide are ready) |
+| Billing, notifications, reports | **Not available** (Phase 6) |
+| Contract fixes from the frontend's requests D-30 and D-1 | **Available** (Phase 5.0): every path parameter is declared in `openapi.json` (the `pathParams()` workaround can go after you re-sync the contract), and the optional `X-Expected-Tenant-Id` header makes the API refuse a request made for the wrong clinic (`409 TENANT_MISMATCH`, see [api-conventions.md](api-conventions.md)) |
+| `Idempotency-Key` header (safe retries of creating requests) | **Ready on the server**, first used by patient registration (sub-phase 5.1); see [api-conventions.md](api-conventions.md) |
+| Clinical permissions in `GET /me` and `GET /roles` | **Available**: twenty keys now; doctors and nurses get the clinical ones, owners, clinic admins and receptionists do not get medical-record keys ([authorization.md](authorization.md)) |
 
 Do not build screens or client code for the "not available" rows; the endpoints do not exist yet.
 
@@ -30,15 +35,19 @@ docker compose run --rm --build migrate # apply migrations (--build after pullin
 npm run db:seed:dev                     # creates the development clinic and users (see below)
 ```
 
-Without Docker, follow the README quick start, then `npm run db:seed:dev`. The seed uses the `DATABASE_URL` in `.env`; for the Docker database that is port `5434`. It refuses to run in production and is safe to run repeatedly.
+Without Docker, follow the README quick start, then `npm run db:seed:dev`. The seed uses the `DATABASE_URL` in `.env`; for the Docker database that is port `5434`. It refuses to run in production and is safe to run repeatedly; a second run also puts the seeded staff back to active with their original role.
 
-**Seeded accounts** (password for all three: `dev-password-change-me-123`):
+**Seeded accounts** (the same password for all: `dev-password-change-me-123`):
 
 | Account | Role | Notes |
 |---|---|---|
 | `owner@sunrise.test` | Owner | every permission; one clinic, "Sunrise Clinic" (branches "Main" and "Quezon City Annex") |
-| `reception@sunrise.test` | Receptionist | read-only: `tenant.read`, `branches.read`; useful for testing hidden/disabled UI and `403` |
-| `admin@doctayo.test` | Platform admin | no clinic; reaches only `/admin/*` (section 9) |
+| `clinic-admin@sunrise.test` | Clinic admin | every permission, but not an owner: cannot give or take the Owner role or change an owner's status (see `OWNER_REQUIRED`) |
+| `doctor@sunrise.test` | Doctor | clinical permissions (patients, appointments, medical records); no staff screens, no clinic settings |
+| `reception@sunrise.test` | Receptionist | front desk: patients and appointments, **no medical records**; no staff screens; useful for testing hidden/disabled UI and `403` |
+| `owner@lakeside.test` | Owner | every permission; one clinic, "Lakeside Family Clinic" (branch "Main") |
+| `multi@doctayo.test` | Clinic admin in Sunrise Clinic, Doctor in Lakeside Family Clinic | **two clinics**: sign-in selects none, so the clinic picker shows; after switching, the permissions follow the clinic (administration in Sunrise, clinical in Lakeside) |
+| `admin@doctayo.test` | Platform admin | no clinic; reaches only `/admin/*` ([platform-admin-integration.md](platform-admin-integration.md)) |
 
 Useful URLs: API `http://localhost:3000/api/v1`, Swagger UI `http://localhost:3000/api/docs`, live OpenAPI `http://localhost:3000/api/docs-json` (non-production), health `http://localhost:3000/api/health`.
 
@@ -94,7 +103,7 @@ export function refreshAccessToken(): Promise<string> {
 - `activeTenantId` is set automatically only when the user has **exactly one** active membership in an active clinic. Otherwise it is `null`: show a clinic picker (offer the memberships whose `membershipStatus` and `tenantStatus` are both `active`; show suspended ones as unavailable) and call `POST /auth/switch-tenant` with `{ tenantId }`.
 - Any clinic-scoped call (`/tenant`, `/branches`, `/members`, `/invitations`, `/roles`) made with no active clinic answers `403 TENANT_NOT_SELECTED`: send the user to the picker. This also happens right after an admin suspends or removes the user in that clinic: the API unselects the clinic on their sessions.
 - `switch-tenant` takes effect on the very next request; **the access token does not change**. Its response gives the new `tenant` and the `permissions` held there.
-- **Menus and buttons:** use `GET /me` → `permissions` (the user's permissions in the active clinic) to show or hide UI. This is for convenience only; the server enforces permissions on every request.
+- **Menus and buttons:** use `GET /me` → `permissions` (the user's permissions in the active clinic) to show or hide UI, and `GET /me` → `platformRole` (`platform_admin` or `none`) for the platform-admin tabs. This is for convenience only; the server enforces permissions on every request.
 
 Current permission keys: `tenant.read`, `tenant.settings.manage`, `branches.read`, `branches.manage`, `members.read`, `members.invite`, `members.manage` (owner and clinic admin hold all of them; doctor, nurse and receptionist hold `tenant.read` and `branches.read`). `GET /permissions` returns the list with descriptions.
 
@@ -145,19 +154,11 @@ The API emails links to **your** app (the base URL is the API's `APP_PUBLIC_URL`
 - **Change email:** `POST /me/email` `{ newEmail, currentPassword }` → always `202 { data: { accepted: true } }` when the password is right (`400 PASSWORD_INCORRECT` on `currentPassword` otherwise), whether or not the address is free: say "check the new inbox". The email does not change until the link is opened (`/verify-email`, section 7); the old address then gets a notice. Limited to 5 attempts per 15 minutes per user (`429`).
 - **Change password:** `POST /me/password` `{ currentPassword, newPassword }` → `204`. The current device stays signed in; every other session is revoked. Limited to 5 attempts per 15 minutes per user (`429`).
 - **Devices:** `GET /me/sessions` (flags `current`); `DELETE /me/sessions/:id` revokes one (`204`). Revoking the current one signs out.
-- **Staff invitations:** `POST /invitations` `{ email, roleId }` with a `roleId` from `GET /roles` (never `owner`). `GET /invitations?status=pending|accepted|revoked|expired` (default `pending`, paginated) lists them with the role and the inviter; `POST /invitations/:id/resend` sends a new link; `POST /invitations/:id/revoke` → `204` kills the link (an expired one too, which frees the address for a new invitation).
 
 ## 9. Staff and platform screens
 
-- **Staff list:** `GET /members?status=&q=&page=&pageSize=` (removed members hidden unless `status=removed`; `q` matches name or email). Each item: `membershipId`, `userId`, `email`, `fullName`, `status`, `jobTitle`, `roles: [{ id, key, name }]`, `joinedAt`. `GET /members/:membershipId` for one.
-- **Edit a member:** `PATCH /members/:membershipId` `{ roleIds?, jobTitle? }` → `200` with the member. `roleIds` **replaces** the set (1–5 ids from `GET /roles`); `jobTitle: null` clears it. Changes apply on the member's next request.
-- **Suspend / reactivate / remove:** `POST /members/:id/suspend`, `/reactivate`, `/remove` → `204`. A suspended member keeps their account and other clinics; removal keeps history, and coming back is by a new invitation. Wrong current status: `409 CONFLICT`. See `OWNER_REQUIRED`, `SELF_ACTION_FORBIDDEN` and `LAST_OWNER` in section 6.
-- **Roles:** `GET /roles` → `id`, `key`, `name`, `isSystem`, `permissions`, and `assignable` (whether **this caller** may give it: `owner` only for owners).
-- **Platform admin** (only for accounts with the platform role; everyone else gets `403 FORBIDDEN`; no clinic needs to be selected, and the role gives **no** access to any clinic's data):
-  - `POST /admin/tenants` `{ name, slug, ownerEmail, ownerFullName, timezone? }` → `201`: creates the clinic; the owner gets a setup email (new account) or a notice (existing account). Taken slug: `409 CONFLICT_UNIQUE`.
-  - `GET /admin/tenants?status=&q=` (with `memberCount`), `GET /admin/tenants/:id` (with active `owners`), `PATCH /admin/tenants/:id/status` `{ status: active | suspended | deactivated }` → `204` (deactivation is one-way; disallowed transitions `409`).
-  - `GET /admin/users?status=&q=`, `GET /admin/users/:id`, `PATCH /admin/users/:id/status` `{ status: active | deactivated }` → `204`. Deactivation signs the user out everywhere; a `pending` account cannot be activated here (it uses its own setup or invitation link).
-  - The platform role itself is granted on the server only (`npm run admin:grant -- <email>`), never over HTTP.
+- **Staff, invitations, profile and email change (Phase 4):** the screens, which buttons to show for whom, and the errors of each are in [staff-management-integration.md](staff-management-integration.md), split into sub-phases (owner and clinic-admin screens first).
+- **Platform admin:** the Clinics and Users tabs, shown when `GET /me` → `platformRole` is `platform_admin`. Everything about them is in [platform-admin-integration.md](platform-admin-integration.md).
 
 ## 10. Things that will bite you
 

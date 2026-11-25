@@ -21,7 +21,9 @@ import { Trim } from '../../../common/validation/trim.js';
 import { PageMetaResponse } from '../../../common/dto/page-meta.dto.js';
 
 export class BranchIdParams {
-  @IsUUID() branchId!: string;
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  branchId!: string;
 }
 
 export class ListBranchesQuery {

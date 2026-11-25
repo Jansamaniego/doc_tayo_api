@@ -41,6 +41,8 @@ Rules:
 | L-15 | Tamper-evident (hash-chained) audit logs | Compliance or a customer asks for it | plan.md §13 |
 | L-16 | Equal work for `forgot password` on known and unknown emails (timing difference is small but real) | Hardening pass (Phase 7) | plans/02 §19 Known limits |
 | L-17 | Make `npm audit` blocking in CI (informational today) | The current advisory baseline is understood | plan.md §8 item 18 |
+| L-29 | `branch.created` audits every field of the DTO, sent or not (`Object.keys(dto)` also lists declared fields that are `undefined`: a branch created with only a name records six fields). Patients list only what was sent (plans/04 §19, 5.1); give branches the same fix with a regression test | Next time the branches module is touched, or the audit review before go-live | plans/04 §19 |
+| L-28 | Encrypt remembered idempotent responses at rest (`@nestjs/idempotency` supports `encryption.keys`; they can hold patient data for up to 24 hours) | Production hardening (Phase 7), together with key management for the JWT secrets | ADR-0016, docs/security-privacy.md |
 
 ## Infrastructure and dependencies
 

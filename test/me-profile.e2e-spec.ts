@@ -73,6 +73,7 @@ describe('profile and email change (real PostgreSQL)', () => {
         id: user.id,
         email: user.email,
         fullName: 'Dr. New Name',
+        platformRole: 'none',
       });
       expect(
         (

@@ -125,3 +125,7 @@ A reader seeing the file for the first time must understand what a name holds or
 - A value that is decided by another argument is derived inside, not passed in (a token's TTL follows its type).
 - Replace unreadable derived types (`Parameters<Parameters<...>[0]>[0]`) with a named type exported from where the thing is defined.
 - Keep comments for the non-obvious why (security reasons, ordering, race handling); do not narrate what the code does.
+
+## Commit Messages
+
+Never add a `Co-Authored-By` line to commit messages.

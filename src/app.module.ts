@@ -9,6 +9,8 @@ import { BranchesModule } from './modules/branches/branches.module.js';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module.js';
 import { AccessControlModule } from './modules/access-control/access-control.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
+import { ApiIdempotencyModule } from './modules/idempotency/idempotency.module.js';
+import { PatientsModule } from './modules/patients/patients.module.js';
 import { MembersModule } from './modules/members/members.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { TenantsModule } from './modules/tenants/tenants.module.js';
@@ -22,9 +24,11 @@ import { buildObserveOptions, ObserveModule } from './observability/observe.js';
     ClockModule,
     PrismaModule,
     TenancyModule,
+    ApiIdempotencyModule,
     AuditModule,
     TenantsModule,
     BranchesModule,
+    PatientsModule,
     UsersModule,
     MembersModule,
     AccessControlModule,

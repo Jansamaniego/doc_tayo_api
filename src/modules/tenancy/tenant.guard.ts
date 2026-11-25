@@ -13,6 +13,9 @@ import { RequestContext } from '../../context/request-context.js';
 import { MembershipResolver } from './membership-resolver.js';
 import { tenantAccessError } from './tenant-access.js';
 
+/** Node lower-cases incoming header names. */
+const EXPECTED_TENANT_HEADER = 'x-expected-tenant-id';
+
 /**
  * Turns the tenant the credential asks for into a VERIFIED tenant: the user
  * must be an active member of an active tenant. Only then is `tenantId` placed
@@ -49,6 +52,7 @@ export class TenantGuard implements CanActivate {
 
     const tenantId = this.context.activeTenantId;
     if (!tenantId) throw new DomainError('TENANT_NOT_SELECTED');
+    this.assertExpectedTenantMatches(execution, tenantId);
     const userId = this.context.requireUser();
 
     const membership = await this.resolver.resolveMembership(tenantId, userId);
@@ -71,5 +75,30 @@ export class TenantGuard implements CanActivate {
       permissions: new Set(membership.permissions),
     });
     return true;
+  }
+
+  /**
+   * The active clinic lives on the server-side session that every browser tab
+   * shares, so a tab still showing Clinic A can otherwise write into Clinic B
+   * after another tab switched. A client that sends `X-Expected-Tenant-Id` says
+   * which clinic it believes it is acting in; a different (or unusable) value is
+   * refused before anything runs. No header means no check. The answer reveals
+   * neither id.
+   */
+  private assertExpectedTenantMatches(
+    execution: ExecutionContext,
+    activeTenantId: string,
+  ): void {
+    const request = execution.switchToHttp().getRequest<{
+      headers?: Record<string, string | string[] | undefined>;
+    }>();
+    const expectedTenantId = request.headers?.[EXPECTED_TENANT_HEADER];
+    if (expectedTenantId === undefined) return;
+    if (
+      typeof expectedTenantId !== 'string' ||
+      expectedTenantId.toLowerCase() !== activeTenantId.toLowerCase()
+    ) {
+      throw new DomainError('TENANT_MISMATCH');
+    }
   }
 }

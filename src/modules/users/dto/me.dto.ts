@@ -9,9 +9,14 @@ import {
   MinLength,
 } from 'class-validator';
 import { Trim } from '../../../common/validation/trim.js';
+import type { PlatformRole } from '../../../generated/prisma/client.js';
+
+const PLATFORM_ROLES: PlatformRole[] = ['none', 'platform_admin'];
 
 export class SessionIdParams {
-  @IsUUID() sessionId!: string;
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  sessionId!: string;
 }
 
 export class ChangePasswordDto {
@@ -62,6 +67,12 @@ export class MeProfileData {
   emailVerifiedAt!: Date | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   passwordChangedAt!: Date | null;
+  @ApiProperty({
+    enum: PLATFORM_ROLES,
+    description:
+      '`platform_admin` may use `/admin/*` (show the Clinics and Users tabs). It grants no access to any clinic.',
+  })
+  platformRole!: PlatformRole;
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   activeTenantId!: string | null;
   @ApiProperty({

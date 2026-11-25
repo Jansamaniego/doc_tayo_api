@@ -18,6 +18,8 @@ const CONSTRAINT_TO_CODE: Record<string, FieldErrorCode> = {
   isPhoneNumber: 'INVALID_FORMAT',
   isIn: 'INVALID_VALUE',
   isTimeZone: 'INVALID_VALUE',
+  isCalendarDate: 'INVALID_VALUE',
+  isBirthDateInRange: 'OUT_OF_RANGE',
   isEnum: 'INVALID_VALUE',
   min: 'OUT_OF_RANGE',
   max: 'OUT_OF_RANGE',

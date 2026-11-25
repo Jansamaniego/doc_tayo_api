@@ -157,6 +157,8 @@ export interface TenantModels {
   readonly rolePermission: TenantClient['rolePermission'];
   readonly membershipRole: TenantClient['membershipRole'];
   readonly invitation: TenantClient['invitation'];
+  readonly patient: TenantClient['patient'];
+  readonly tenantCounter: TenantClient['tenantCounter'];
   readonly auditLog: TenantClient['auditLog'];
 }
 
@@ -182,6 +184,8 @@ const pickModels = (client: TenantClient): TenantModels => ({
   rolePermission: client.rolePermission,
   membershipRole: client.membershipRole,
   invitation: client.invitation,
+  patient: client.patient,
+  tenantCounter: client.tenantCounter,
   auditLog: client.auditLog,
 });
 
@@ -193,6 +197,8 @@ export class TenantPrismaService implements TenantModels {
   readonly rolePermission: TenantClient['rolePermission'];
   readonly membershipRole: TenantClient['membershipRole'];
   readonly invitation: TenantClient['invitation'];
+  readonly patient: TenantClient['patient'];
+  readonly tenantCounter: TenantClient['tenantCounter'];
   readonly auditLog: TenantClient['auditLog'];
 
   private readonly client: TenantClient;
@@ -206,6 +212,8 @@ export class TenantPrismaService implements TenantModels {
     this.rolePermission = models.rolePermission;
     this.membershipRole = models.membershipRole;
     this.invitation = models.invitation;
+    this.patient = models.patient;
+    this.tenantCounter = models.tenantCounter;
     this.auditLog = models.auditLog;
   }
 

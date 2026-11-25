@@ -434,6 +434,7 @@ Implemented on 2026-11-23. Verified with `npm run typecheck`, `npm run lint` (0 
 | 12 | The matrix sends "a valid body" | Unknown id + empty body; allowed roles must get past the permission check (`200`/`400`/`404`) | Exercises every route without side effects; the business behaviour is covered by the per-module suites. |
 | 13 | (not planned) | `test/support/routes.ts` (route discovery) shared by the route-registry and matrix tests; `shortRoute` also normalises `GET //roles` | Two consumers. |
 | 14 | Throttled per user | `POST /me/email` uses `UserThrottleGuard` (5 per 15 minutes per user, counted separately from `POST /me/password`) | Same abuse model as the password change: a signed-in user guessing the current password. |
+| 15 | (not planned) | `GET /me` (and the `PATCH /me` response) include `platformRole` (`none` or `platform_admin`), read from the database on each call. Added after the verification above, with two `auth-me` and one `me-profile` assertion; e2e then 550 tests | The frontend shows the platform-admin tabs inside the main app and had no other way to know the role. |
 
 ### Test files
 

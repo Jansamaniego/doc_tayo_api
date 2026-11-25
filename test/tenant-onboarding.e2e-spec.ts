@@ -120,12 +120,16 @@ describe('Tenant onboarding and lifecycle (real PostgreSQL)', () => {
           [...template.permissions].sort(),
         );
       }
+      // Owners hold everything except the medical-record keys (plans/04 D2):
+      // a doctor who also owns the clinic holds both roles.
       expect(
         roles
           .find((r) => r.key === 'owner')!
           .permissions.map((p) => p.permission.key)
           .sort(),
-      ).toEqual([...PERMISSION_KEYS].sort());
+      ).toEqual(
+        PERMISSION_KEYS.filter((key) => !key.startsWith('encounters.')).sort(),
+      );
 
       const membership = await owner.tenantMembership.findUniqueOrThrow({
         where: { id: result.ownerMembershipId },

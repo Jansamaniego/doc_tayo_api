@@ -9,6 +9,7 @@ import { bearer } from './support/test-authenticator.js';
 import {
   type StandardFixture,
   seedClinic,
+  permissionsOfRole,
   seedStandardFixture,
 } from './support/tenancy-fixtures.js';
 
@@ -284,15 +285,7 @@ describe('Guard chain and request context (e2e)', () => {
         membershipId: fx.a.members['a-owner@example.com']!.membershipId,
       });
       expect(res.body.data.requestId).toBe(res.headers['x-request-id']);
-      expect(res.body.data.permissions).toEqual([
-        'branches.manage',
-        'branches.read',
-        'members.invite',
-        'members.manage',
-        'members.read',
-        'tenant.read',
-        'tenant.settings.manage',
-      ]);
+      expect(res.body.data.permissions).toEqual(permissionsOfRole('owner'));
     });
 
     it('keeps the tenant after the request body is parsed', async () => {
@@ -321,6 +314,123 @@ describe('Guard chain and request context (e2e)', () => {
         expect(r.data.before).toBe(r.expected);
         expect(r.data.after).toBe(r.expected);
       }
+    });
+  });
+
+  // Frontend request D-1 / plans/04 §6.10, D7: a stale tab must not write into
+  // the clinic another tab switched to.
+  describe('X-Expected-Tenant-Id', () => {
+    const withExpected = (path: string, auth: string, expected: string) =>
+      http()
+        .get(`/api/v1/_tenant/${path}`)
+        .set('Authorization', auth)
+        .set('X-Expected-Tenant-Id', expected);
+
+    it('the active clinic: the request proceeds', async () => {
+      await withExpected('read', aOwner(), fx.a.tenantId).expect(200);
+    });
+
+    it('the same id written in capitals also proceeds', async () => {
+      await withExpected('read', aOwner(), fx.a.tenantId.toUpperCase()).expect(
+        200,
+      );
+    });
+
+    it('no header: unchanged behaviour', async () => {
+      await get('read', aOwner()).expect(200);
+    });
+
+    it('another clinic: 409 TENANT_MISMATCH in the standard envelope', async () => {
+      const res = await withExpected('read', aOwner(), fx.b.tenantId).expect(
+        409,
+      );
+      expectError(res.body, 409, 'TENANT_MISMATCH');
+    });
+
+    it('a user who belongs to both clinics is still refused when the tab and the session disagree', async () => {
+      // M's session is in Clinic A; a tab that still shows Clinic B must not act.
+      const res = await withExpected(
+        'read',
+        bearer(fx.m.userId, fx.a.tenantId),
+        fx.b.tenantId,
+      ).expect(409);
+      expectError(res.body, 409, 'TENANT_MISMATCH');
+    });
+
+    it.each(['', 'not-a-clinic', 'a, b'])(
+      'the unusable value %j is refused, never treated as absent',
+      async (value) => {
+        const res = await withExpected('read', aOwner(), value).expect(409);
+        expectError(res.body, 409, 'TENANT_MISMATCH');
+      },
+    );
+
+    it('the refusal does not reveal anything about either clinic', async () => {
+      const res = await withExpected('read', aOwner(), fx.b.tenantId).expect(
+        409,
+      );
+      const text = JSON.stringify(res.body);
+      expect(text).not.toContain(fx.a.tenantId);
+      expect(text).not.toContain(fx.b.tenantId);
+    });
+
+    it('nothing is written when the clinic does not match, and the same write succeeds when it does', async () => {
+      const patch = (expected: string) =>
+        http()
+          .patch('/api/v1/tenant')
+          .set('Authorization', aOwner())
+          .set('X-Expected-Tenant-Id', expected)
+          .send({ name: 'Renamed clinic' });
+
+      await patch(fx.b.tenantId).expect(409);
+      expect(
+        (await owner.tenant.findUniqueOrThrow({ where: { id: fx.a.tenantId } }))
+          .name,
+      ).toBe('clinic-a');
+      expect(
+        (await owner.tenant.findUniqueOrThrow({ where: { id: fx.b.tenantId } }))
+          .name,
+      ).toBe('clinic-b');
+
+      await patch(fx.a.tenantId).expect(200);
+      expect(
+        (await owner.tenant.findUniqueOrThrow({ where: { id: fx.a.tenantId } }))
+          .name,
+      ).toBe('Renamed clinic');
+    });
+
+    it('no clinic selected: TENANT_NOT_SELECTED comes first', async () => {
+      const res = await withExpected(
+        'read',
+        bearer(fx.a.members['a-owner@example.com']!.userId, null),
+        fx.a.tenantId,
+      ).expect(403);
+      expectError(res.body, 403, 'TENANT_NOT_SELECTED');
+    });
+
+    it('is ignored on routes that need no clinic and on public routes', async () => {
+      await withExpected('no-tenant', aOwner(), 'garbage').expect(200);
+      await http()
+        .get('/api/v1/_tenant/public')
+        .set('X-Expected-Tenant-Id', 'garbage')
+        .expect(200);
+    });
+
+    it('a request that fails authentication still answers 401, not 409', async () => {
+      const res = await http()
+        .get('/api/v1/_tenant/read')
+        .set('X-Expected-Tenant-Id', fx.b.tenantId)
+        .expect(401);
+      expectError(res.body, 401, 'UNAUTHENTICATED');
+    });
+
+    it('a member without permission still gets 403 FORBIDDEN when the header matches', async () => {
+      const res = await withExpected(
+        'manage',
+        bearer(fx.a.members['a-recep@example.com']!.userId, fx.a.tenantId),
+        fx.a.tenantId,
+      ).expect(403);
+      expectError(res.body, 403, 'FORBIDDEN');
     });
   });
 });

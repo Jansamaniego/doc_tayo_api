@@ -47,6 +47,21 @@ describe('CORS with credentials, as a browser exercises it (e2e)', () => {
     ).toContain('authorization');
   });
 
+  it('the preflight allows the Idempotency-Key and X-Expected-Tenant-Id headers the clinical screens send', async () => {
+    const res = await http()
+      .options('/api/v1/me')
+      .set('Origin', FRONTEND)
+      .set('Access-Control-Request-Method', 'POST')
+      .set(
+        'Access-Control-Request-Headers',
+        'authorization,content-type,idempotency-key,x-expected-tenant-id',
+      )
+      .expect(204);
+    const allowed = res.headers['access-control-allow-headers']?.toLowerCase();
+    expect(allowed).toContain('idempotency-key');
+    expect(allowed).toContain('x-expected-tenant-id');
+  });
+
   it('a credentialed response carries allow-origin and allow-credentials (without them the browser discards it)', async () => {
     const res = await http()
       .post('/api/v1/auth/login')

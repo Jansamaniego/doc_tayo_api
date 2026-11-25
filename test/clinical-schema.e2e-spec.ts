@@ -1,0 +1,473 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { PrismaClient } from '../src/generated/prisma/client.js';
+import {
+  PERMISSION_DESCRIPTIONS,
+  PERMISSION_KEYS,
+  type PermissionKey,
+  ROLE_TEMPLATES,
+} from '../src/modules/access-control/catalog.js';
+import {
+  createAppClient,
+  createOwnerClient,
+  raw,
+  resetTenancyData,
+} from './support/db.js';
+import { seedClinic } from './support/tenancy-fixtures.js';
+
+const MIGRATIONS_DIR = 'prisma/migrations';
+
+/** The medical-record permissions (plans/04 §5, D2): clinical roles only. */
+const MEDICAL_RECORD_KEYS = PERMISSION_KEYS.filter((key) =>
+  key.startsWith('encounters.'),
+);
+
+/** Reads one migration's SQL as a list of statements (these files hold no function bodies). */
+function statementsOf(migrationNameSuffix: string): string[] {
+  const directory = readdirSync(MIGRATIONS_DIR).find((name) =>
+    name.endsWith(migrationNameSuffix),
+  );
+  if (!directory) throw new Error(`No migration named *${migrationNameSuffix}`);
+  const sql = readFileSync(
+    join(MIGRATIONS_DIR, directory, 'migration.sql'),
+    'utf8',
+  )
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('--'))
+    .join('\n');
+  return sql
+    .split(/;\s*(?:\n|$)/)
+    .map((statement) => statement.trim())
+    .filter(Boolean);
+}
+
+/** Clinical schema, sub-phase 5.0 (plans/04 §4.3, §5, §12.1), real PostgreSQL. */
+describe('clinical schema foundations (real PostgreSQL)', () => {
+  let owner: PrismaClient;
+  let app: PrismaClient;
+
+  beforeAll(() => {
+    owner = createOwnerClient();
+    app = createAppClient();
+  });
+  afterAll(async () => {
+    await owner.$disconnect();
+    await app.$disconnect();
+  });
+  beforeEach(() => resetTenancyData(owner));
+
+  describe('extensions and the accent-free name function', () => {
+    it('pg_trgm, btree_gist and unaccent are installed', async () => {
+      const rows = await owner.$queryRawUnsafe<{ extname: string }[]>(
+        `SELECT extname FROM pg_extension`,
+      );
+      const installed = rows.map((row) => row.extname);
+      expect(installed).toEqual(
+        expect.arrayContaining(['pg_trgm', 'btree_gist', 'unaccent']),
+      );
+    });
+
+    it('immutable_unaccent removes accents and is declared IMMUTABLE (usable in a generated column)', async () => {
+      const [result] = await app.$queryRawUnsafe<{ plain: string }[]>(
+        `SELECT immutable_unaccent('José Peña Ñandú') AS plain`,
+      );
+      expect(result!.plain).toBe('Jose Pena Nandu');
+
+      const [meta] = await owner.$queryRawUnsafe<
+        { volatility: string; strict: boolean }[]
+      >(
+        `SELECT provolatile::text AS volatility, proisstrict AS strict FROM pg_proc WHERE proname = 'immutable_unaccent'`,
+      );
+      expect(meta).toEqual({ volatility: 'i', strict: true });
+
+      // One transaction = one connection, so the temporary table is still there.
+      const probe = await owner.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(
+          `CREATE TEMP TABLE accent_probe (name text, plain text GENERATED ALWAYS AS (lower(immutable_unaccent(name))) STORED) ON COMMIT DROP`,
+        );
+        await tx.$executeRawUnsafe(
+          `INSERT INTO accent_probe (name) VALUES ('JOSÉ')`,
+        );
+        return tx.$queryRawUnsafe<{ plain: string }[]>(
+          `SELECT plain FROM accent_probe`,
+        );
+      });
+      expect(probe[0]!.plain).toBe('jose');
+    });
+
+    it('trigram similarity finds a misspelled, unaccented name', async () => {
+      const [row] = await app.$queryRawUnsafe<{ matches: boolean }[]>(
+        `SELECT lower(immutable_unaccent('Maria Peña')) % 'mria pena' AS matches`,
+      );
+      expect(row!.matches).toBe(true);
+    });
+
+    it('a composite tenant + trigram GiST index can be built (btree_gist, spike S4)', async () => {
+      await expect(
+        owner.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(
+            `CREATE TEMP TABLE index_probe (tenant_id uuid, search_name text) ON COMMIT DROP`,
+          );
+          await tx.$executeRawUnsafe(
+            `CREATE INDEX ON index_probe USING gist (tenant_id, search_name gist_trgm_ops)`,
+          );
+        }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('idempotency_keys (plans/04 §4.1, §7.5)', () => {
+    const LOCK = (key: string) =>
+      `INSERT INTO idempotency_keys (key, owner, fingerprint, expires_at) VALUES ('${key}', gen_random_uuid(), 'fp', now() + interval '1 minute')`;
+
+    beforeEach(() => owner.$executeRawUnsafe(`TRUNCATE idempotency_keys`));
+
+    it('the runtime role can insert, read, update and delete records', async () => {
+      await app.$executeRawUnsafe(LOCK('k1'));
+      expect(
+        await app.$queryRawUnsafe(`SELECT key FROM idempotency_keys`),
+      ).toHaveLength(1);
+      await expect(
+        app.$executeRawUnsafe(
+          `UPDATE idempotency_keys SET expires_at = now() WHERE key = 'k1'`,
+        ),
+      ).resolves.toBe(1);
+      await expect(
+        app.$executeRawUnsafe(`DELETE FROM idempotency_keys WHERE key = 'k1'`),
+      ).resolves.toBe(1);
+    });
+
+    it('a key is unique', async () => {
+      await app.$executeRawUnsafe(LOCK('k1'));
+      await expect(app.$executeRawUnsafe(LOCK('k1'))).rejects.toThrow(
+        /duplicate|unique|23505/i,
+      );
+    });
+
+    it('a record is either a lock (owner, no response) or completed (response, no owner)', async () => {
+      const insert = (owner_: string, response: string) =>
+        app.$executeRawUnsafe(
+          `INSERT INTO idempotency_keys (key, owner, fingerprint, response, expires_at) VALUES (gen_random_uuid()::text, ${owner_}, 'fp', ${response}, now() + interval '1 minute')`,
+        );
+      await expect(insert('NULL', 'NULL')).rejects.toThrow(/check|23514/i);
+      await expect(
+        insert('gen_random_uuid()', `'{"status":201}'`),
+      ).rejects.toThrow(/check|23514/i);
+      await expect(insert('gen_random_uuid()', 'NULL')).resolves.toBeDefined();
+      await expect(insert('NULL', `'{"status":201}'`)).resolves.toBeDefined();
+    });
+
+    it('is a global table with no tenant column: the scope is part of the key', async () => {
+      const columns = await owner.$queryRawUnsafe<{ column_name: string }[]>(
+        `SELECT column_name FROM information_schema.columns WHERE table_name = 'idempotency_keys'`,
+      );
+      expect(columns.map((column) => column.column_name)).not.toContain(
+        'tenant_id',
+      );
+    });
+  });
+
+  describe('clinical permissions migration (plans/04 §5)', () => {
+    const NEW_KEYS = PERMISSION_KEYS.filter(
+      (key) =>
+        ![
+          'tenant.read',
+          'tenant.settings.manage',
+          'branches.read',
+          'branches.manage',
+          'members.invite',
+          'members.read',
+          'members.manage',
+        ].includes(key),
+    );
+
+    const grantedKeys = async (tenantId: string, roleKey: string) => {
+      const rows = await owner.$queryRawUnsafe<{ key: string }[]>(
+        `SELECT p.key FROM role_permissions rp
+           JOIN roles r ON r.id = rp.role_id AND r.tenant_id = rp.tenant_id
+           JOIN permissions p ON p.id = rp.permission_id
+          WHERE rp.tenant_id = $1::uuid AND r.key = $2
+          ORDER BY p.key`,
+        tenantId,
+        roleKey,
+      );
+      return rows.map((row) => row.key);
+    };
+
+    /** Puts a clinic back into the state it had before this migration existed. */
+    async function strip(tenantId: string) {
+      await owner.$executeRawUnsafe(
+        `DELETE FROM role_permissions rp USING permissions p
+          WHERE rp.permission_id = p.id AND rp.tenant_id = $1::uuid
+            AND p.key = ANY($2::text[])`,
+        tenantId,
+        NEW_KEYS,
+      );
+    }
+
+    const applyMigration = async () => {
+      for (const statement of statementsOf('_clinical_permissions')) {
+        await owner.$executeRawUnsafe(statement);
+      }
+    };
+
+    it('the permissions table equals the catalog: thirteen new keys, each with a description', async () => {
+      expect(NEW_KEYS).toHaveLength(13);
+      const rows = await owner.$queryRawUnsafe<
+        { key: string; description: string }[]
+      >(`SELECT key, description FROM permissions ORDER BY key`);
+      expect(rows.map((row) => row.key)).toEqual([...PERMISSION_KEYS].sort());
+      for (const row of rows) {
+        expect(row.description).toBe(
+          PERMISSION_DESCRIPTIONS[row.key as PermissionKey],
+        );
+      }
+    });
+
+    it('gives an existing clinic exactly the template grants on each system role', async () => {
+      const clinic = await seedClinic(owner, 'existing', []);
+      await strip(clinic.tenantId);
+      expect(await grantedKeys(clinic.tenantId, 'doctor')).toEqual([
+        'branches.read',
+        'tenant.read',
+      ]);
+
+      await applyMigration();
+
+      for (const template of ROLE_TEMPLATES) {
+        expect(await grantedKeys(clinic.tenantId, template.key)).toEqual(
+          [...template.permissions].sort(),
+        );
+      }
+    });
+
+    it('clinical roles get the medical-record keys; owner, admin and reception do not (D2)', async () => {
+      const clinic = await seedClinic(owner, 'existing', []);
+      await strip(clinic.tenantId);
+      await applyMigration();
+
+      for (const roleKey of ['owner', 'clinic_admin', 'receptionist']) {
+        const keys = await grantedKeys(clinic.tenantId, roleKey);
+        expect(
+          keys.filter((key) => MEDICAL_RECORD_KEYS.includes(key as never)),
+        ).toEqual([]);
+      }
+      expect(await grantedKeys(clinic.tenantId, 'doctor')).toEqual(
+        expect.arrayContaining([...MEDICAL_RECORD_KEYS]),
+      );
+      expect(
+        (await grantedKeys(clinic.tenantId, 'nurse')).filter((key) =>
+          key.startsWith('encounters.'),
+        ),
+      ).toEqual(['encounters.intake', 'encounters.read']);
+    });
+
+    it('can be applied twice without duplicating grants', async () => {
+      const clinic = await seedClinic(owner, 'existing', []);
+      const before = await owner.rolePermission.count({
+        where: { tenantId: clinic.tenantId },
+      });
+      await strip(clinic.tenantId);
+      await applyMigration();
+      await applyMigration();
+      expect(
+        await owner.rolePermission.count({
+          where: { tenantId: clinic.tenantId },
+        }),
+      ).toBe(before);
+    });
+
+    it('only touches system roles: a custom role that reuses a system key gets nothing', async () => {
+      const tenantId = await raw.tenant(owner, 'custom-roles');
+      const custom = await owner.role.create({
+        data: { tenantId, key: 'doctor', name: 'Our doctors', isSystem: false },
+      });
+      await applyMigration();
+      expect(
+        await owner.rolePermission.count({ where: { roleId: custom.id } }),
+      ).toBe(0);
+    });
+
+    it('does not cross clinics: each clinic gets its own role rows', async () => {
+      const first = await seedClinic(owner, 'first', []);
+      const second = await seedClinic(owner, 'second', []);
+      await strip(first.tenantId);
+      await strip(second.tenantId);
+      await applyMigration();
+      const rows = await owner.$queryRawUnsafe<{ bad: number }[]>(
+        `SELECT count(*)::int AS bad FROM role_permissions rp
+           JOIN roles r ON r.id = rp.role_id
+          WHERE r.tenant_id <> rp.tenant_id`,
+      );
+      expect(rows[0]!.bad).toBe(0);
+    });
+
+    it('a clinic with no roles is left alone', async () => {
+      const tenantId = await raw.tenant(owner, 'empty-clinic');
+      await applyMigration();
+      expect(await owner.rolePermission.count({ where: { tenantId } })).toBe(0);
+    });
+  });
+
+  describe('patients and tenant counters (sub-phase 5.1, plans/04 §4.1, §7.1, §7.2)', () => {
+    interface TwoClinics {
+      a: { tenantId: string; membershipId: string };
+      b: { tenantId: string; membershipId: string };
+    }
+    async function twoClinics(): Promise<TwoClinics> {
+      const clinicA = await seedClinic(owner, 'patients-a', [
+        { email: 'pa@example.com', roles: ['owner'] },
+      ]);
+      const clinicB = await seedClinic(owner, 'patients-b', [
+        { email: 'pb@example.com', roles: ['owner'] },
+      ]);
+      return {
+        a: {
+          tenantId: clinicA.tenantId,
+          membershipId: clinicA.members['pa@example.com']!.membershipId,
+        },
+        b: {
+          tenantId: clinicB.tenantId,
+          membershipId: clinicB.members['pb@example.com']!.membershipId,
+        },
+      };
+    }
+    const insertPatient = (
+      client: PrismaClient,
+      values: {
+        tenantId: string;
+        membershipId: string;
+        number?: string;
+        firstName?: string;
+        lastName?: string;
+        phone?: string | null;
+        archivedAt?: string | null;
+        archiveReason?: string | null;
+        createdBy?: string;
+      },
+    ) =>
+      client.$executeRawUnsafe(
+        `INSERT INTO patients (id, tenant_id, patient_number, first_name, last_name, phone,
+           archived_at, archive_reason, created_by_membership_id, updated_by_membership_id)
+         VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6::timestamptz, $7, $8::uuid, $9::uuid)`,
+        values.tenantId,
+        values.number ?? 'P-000001',
+        values.firstName ?? 'Juan',
+        values.lastName ?? 'Dela Cruz',
+        values.phone ?? null,
+        values.archivedAt ?? null,
+        values.archiveReason ?? null,
+        values.createdBy ?? values.membershipId,
+        values.membershipId,
+      );
+
+    it('the patient number is unique within a clinic but may repeat across clinics', async () => {
+      const { a, b } = await twoClinics();
+      await insertPatient(owner, { ...a });
+      await insertPatient(owner, { ...b }); // same number, other clinic: fine
+      await expect(insertPatient(owner, { ...a })).rejects.toThrow(
+        /duplicate|unique|23505/i,
+      );
+    });
+
+    it('a patient cannot point at another clinic’s membership (composite foreign key)', async () => {
+      const { a, b } = await twoClinics();
+      await expect(
+        insertPatient(owner, { ...a, createdBy: b.membershipId }),
+      ).rejects.toThrow(/foreign key|23503/i);
+    });
+
+    it('names must not be blank, phones must be E.164, a patient is archived with a reason or not at all', async () => {
+      const { a } = await twoClinics();
+      await expect(
+        insertPatient(owner, { ...a, firstName: '   ' }),
+      ).rejects.toThrow(/check|23514/i);
+      await expect(
+        insertPatient(owner, { ...a, phone: '0917 123 4567' }),
+      ).rejects.toThrow(/check|23514/i);
+      await expect(
+        insertPatient(owner, { ...a, number: 'X-1' }),
+      ).rejects.toThrow(/check|23514/i);
+      await expect(
+        insertPatient(owner, { ...a, archivedAt: '2026-01-01T00:00:00Z' }),
+      ).rejects.toThrow(/check|23514/i);
+      await expect(
+        insertPatient(owner, { ...a, archiveReason: 'no date' }),
+      ).rejects.toThrow(/check|23514/i);
+      await expect(
+        insertPatient(owner, {
+          ...a,
+          archivedAt: '2026-01-01T00:00:00Z',
+          archiveReason: 'moved',
+        }),
+      ).resolves.toBeDefined();
+    });
+
+    it('search_name is generated: lower case, no accents, one space between words', async () => {
+      const { a } = await twoClinics();
+      await insertPatient(owner, {
+        ...a,
+        firstName: '  José ',
+        lastName: 'Peña   Reyes',
+      });
+      const [row] = await owner.$queryRawUnsafe<{ search_name: string }[]>(
+        `SELECT search_name FROM patients WHERE tenant_id = $1::uuid`,
+        a.tenantId,
+      );
+      expect(row!.search_name).toBe('jose pena reyes');
+      // A generated column cannot be written.
+      await expect(
+        owner.$executeRawUnsafe(`UPDATE patients SET search_name = 'x'`),
+      ).rejects.toThrow(/generated|42P10|428C9/i);
+    });
+
+    it('the search index is the composite tenant + trigram GiST index and the planner uses it', async () => {
+      const [index] = await owner.$queryRawUnsafe<{ definition: string }[]>(
+        `SELECT indexdef AS definition FROM pg_indexes
+          WHERE tablename = 'patients' AND indexdef ILIKE '%gist%'`,
+      );
+      expect(index!.definition).toMatch(
+        /tenant_id,\s*search_name\s+gist_trgm_ops/i,
+      );
+      const plan = await owner.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL enable_seqscan = off`);
+        return tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
+          `EXPLAIN SELECT id FROM patients
+            WHERE tenant_id = gen_random_uuid() AND search_name % 'juan'`,
+        );
+      });
+      expect(plan.map((line) => line['QUERY PLAN']).join('\n')).toMatch(
+        /patients_tenant_id_search_name/i,
+      );
+    });
+
+    it('the runtime role can register and edit patients but never delete them (archive only)', async () => {
+      const { a } = await twoClinics();
+      await insertPatient(app, { ...a });
+      await expect(
+        app.$executeRawUnsafe(`UPDATE patients SET city = 'Manila'`),
+      ).resolves.toBe(1);
+      await expect(
+        app.$executeRawUnsafe(`DELETE FROM patients`),
+      ).rejects.toThrow(/permission denied|42501/i);
+    });
+
+    it('a clinic has one counter per key, a counter never goes negative, and counters are per clinic', async () => {
+      const { a, b } = await twoClinics();
+      const insertCounter = (tenantId: string, value: number) =>
+        owner.$executeRawUnsafe(
+          `INSERT INTO tenant_counters (id, tenant_id, key, value) VALUES (gen_random_uuid(), $1::uuid, 'patient_number', $2)`,
+          tenantId,
+          value,
+        );
+      await insertCounter(a.tenantId, 0);
+      await insertCounter(b.tenantId, 0);
+      await expect(insertCounter(a.tenantId, 0)).rejects.toThrow(
+        /duplicate|unique|23505/i,
+      );
+      await expect(
+        owner.$executeRawUnsafe(`UPDATE tenant_counters SET value = -1`),
+      ).rejects.toThrow(/check|23514/i);
+    });
+  });
+});

@@ -249,6 +249,51 @@ describe('OpenAPI is a complete, truthful contract for the frontend (real Postgr
     });
   });
 
+  // Frontend request D-30: generated client types forbid `params.path` when a
+  // path parameter is not declared.
+  it('every {pathParameter} is declared on its operation as a required string path parameter, ids as uuid', () => {
+    interface Parameter {
+      in: string;
+      name: string;
+      required?: boolean;
+      schema?: { type?: string; format?: string };
+    }
+    const problems: string[] = [];
+    let operationsWithParameters = 0;
+    for (const [path, methods] of Object.entries(doc.paths)) {
+      const names = [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1]!);
+      for (const [method, operation] of Object.entries(methods)) {
+        if (names.length === 0) continue;
+        operationsWithParameters++;
+        const declared = (
+          (operation as { parameters?: Parameter[] }).parameters ?? []
+        ).filter((parameter) => parameter.in === 'path');
+        const where = `${method.toUpperCase()} ${path}`;
+        if (
+          JSON.stringify(declared.map((p) => p.name).sort()) !==
+          JSON.stringify([...names].sort())
+        ) {
+          problems.push(
+            `${where}: declares [${declared.map((p) => p.name).join(', ')}], path has [${names.join(', ')}]`,
+          );
+        }
+        for (const parameter of declared) {
+          if (parameter.required !== true)
+            problems.push(`${where}: ${parameter.name} is not required`);
+          if (parameter.schema?.type !== 'string')
+            problems.push(`${where}: ${parameter.name} is not a string`);
+          if (
+            parameter.name.endsWith('Id') &&
+            parameter.schema?.format !== 'uuid'
+          )
+            problems.push(`${where}: ${parameter.name} is not a uuid`);
+        }
+      }
+    }
+    expect(operationsWithParameters).toBeGreaterThan(10);
+    expect(problems).toEqual([]);
+  });
+
   it('docs/openapi.json is the committed, current contract (run `npm run openapi:export` after changing the API)', async () => {
     // A clean app: only the real modules, no test-only controllers.
     const clean = await createTestApp({

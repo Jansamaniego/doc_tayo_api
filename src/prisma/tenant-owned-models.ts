@@ -13,6 +13,8 @@ export const TENANT_OWNED_MODELS = [
   'RolePermission',
   'MembershipRole',
   'Invitation',
+  'Patient',
+  'TenantCounter',
 ] as const;
 
 /**
