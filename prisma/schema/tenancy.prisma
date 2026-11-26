@@ -40,6 +40,9 @@ model Tenant {
   patients    Patient[]
   counters    TenantCounter[]
 
+  practitionerProfiles  PractitionerProfile[]
+  practitionerSchedules PractitionerSchedule[]
+
   rolePermissions RolePermission[]
   membershipRoles MembershipRole[]
 
@@ -59,6 +62,8 @@ model Branch {
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  practitionerSchedules PractitionerSchedule[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -85,6 +90,8 @@ model TenantMembership {
 
   patientsCreated Patient[] @relation("PatientCreatedBy")
   patientsUpdated Patient[] @relation("PatientUpdatedBy")
+
+  practitionerProfile PractitionerProfile?
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])

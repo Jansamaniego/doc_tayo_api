@@ -379,4 +379,47 @@ describe('development seed (real PostgreSQL)', () => {
       );
     });
   });
+
+  describe('sample practitioners (sub-phase 5.2)', () => {
+    it('gives each seeded doctor a profile and a weekly schedule, once', async () => {
+      await seedDev(app);
+      await seedDev(app);
+      const profiles = await owner.practitionerProfile.findMany({
+        include: {
+          schedules: true,
+          membership: { include: { user: true, tenant: true } },
+        },
+      });
+      expect(
+        profiles
+          .map((p) => `${p.membership.tenant.slug}:${p.membership.user.email}`)
+          .sort(),
+      ).toEqual(
+        [
+          `${DEV_SEED.clinicSlug}:${DEV_SEED.doctorEmail}`,
+          `${DEV_SEED.secondClinicSlug}:${DEV_SEED.multiClinicEmail}`,
+        ].sort(),
+      );
+      for (const profile of profiles) {
+        expect(profile.schedules.length).toBeGreaterThanOrEqual(5);
+      }
+    });
+
+    it('does not overwrite a schedule someone changed', async () => {
+      await seedDev(app);
+      await owner.practitionerSchedule.deleteMany();
+      await seedDev(app);
+      expect(await owner.practitionerSchedule.count()).toBe(0);
+    });
+
+    it('the doctor sees their own profile id on GET /me', async () => {
+      await seedDev(app);
+      const res = await login(DEV_SEED.doctorEmail).expect(200);
+      const me = await request(app.getHttpServer())
+        .get('/api/v1/me')
+        .set('Authorization', `Bearer ${res.body.data.accessToken as string}`)
+        .expect(200);
+      expect(me.body.data.practitionerProfileId).toMatch(/^[0-9a-f-]{36}$/);
+    });
+  });
 });

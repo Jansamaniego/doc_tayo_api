@@ -24,6 +24,8 @@ export interface MeProfile {
   activeTenantId: string | null;
   /** Effective permissions in the active tenant (empty when none or not active). */
   permissions: string[];
+  /** The caller's own active practitioner profile in the active tenant, else null. */
+  practitionerProfileId: string | null;
 }
 
 export interface SessionSummary {
@@ -63,6 +65,7 @@ export class MeService {
     });
     const activeTenantId = this.context.activeTenantId ?? null;
     let permissions: string[] = [];
+    let practitionerProfileId: string | null = null;
     if (activeTenantId) {
       const membership = await this.resolver.resolveMembership(
         activeTenantId,
@@ -70,9 +73,18 @@ export class MeService {
       );
       if (membership && tenantAccessError(membership) === null) {
         permissions = [...membership.permissions].sort();
+        const ownProfile = await this.prisma.practitionerProfile.findFirst({
+          where: {
+            tenantId: activeTenantId,
+            membershipId: membership.membershipId,
+            isActive: true,
+          },
+          select: { id: true },
+        });
+        practitionerProfileId = ownProfile?.id ?? null;
       }
     }
-    return { ...user, activeTenantId, permissions };
+    return { ...user, activeTenantId, permissions, practitionerProfileId };
   }
 
   async updateProfile({ fullName }: { fullName: string }): Promise<MeProfile> {

@@ -470,4 +470,96 @@ describe('clinical schema foundations (real PostgreSQL)', () => {
       ).rejects.toThrow(/check|23514/i);
     });
   });
+
+  describe('practitioner profiles and schedules (sub-phase 5.2, plans/04 §4.1)', () => {
+    async function twoProfiles() {
+      const clinics = [];
+      for (const slug of ['prac-a', 'prac-b']) {
+        const clinic = await seedClinic(owner, slug, [
+          { email: `${slug}@example.com`, roles: ['doctor'] },
+        ]);
+        const membershipId =
+          clinic.members[`${slug}@example.com`]!.membershipId;
+        const profile = await owner.practitionerProfile.create({
+          data: { tenantId: clinic.tenantId, membershipId, displayName: slug },
+        });
+        clinics.push({ ...clinic, membershipId, profileId: profile.id });
+      }
+      return { a: clinics[0]!, b: clinics[1]! };
+    }
+    const insertBlock = (
+      client: PrismaClient,
+      block: {
+        tenantId: string;
+        profileId: string;
+        branchId: string;
+        weekday?: number;
+        start?: number;
+        end?: number;
+      },
+    ) =>
+      client.$executeRawUnsafe(
+        `INSERT INTO practitioner_schedules (id, tenant_id, practitioner_profile_id, branch_id, weekday, start_minute, end_minute)
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4, $5, $6)`,
+        block.tenantId,
+        block.profileId,
+        block.branchId,
+        block.weekday ?? 1,
+        block.start ?? 540,
+        block.end ?? 720,
+      );
+
+    it('composite foreign keys refuse another clinic’s membership, profile or branch', async () => {
+      const { a, b } = await twoProfiles();
+      await expect(
+        owner.$executeRawUnsafe(
+          `INSERT INTO practitioner_profiles (id, tenant_id, membership_id, display_name) VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'x')`,
+          a.tenantId,
+          b.membershipId,
+        ),
+      ).rejects.toThrow(/foreign key|23503/i);
+      await expect(
+        insertBlock(owner, { ...a, profileId: b.profileId }),
+      ).rejects.toThrow(/foreign key|23503/i);
+      await expect(
+        insertBlock(owner, { ...a, branchId: b.branchId }),
+      ).rejects.toThrow(/foreign key|23503/i);
+    });
+
+    it('weekdays are 1-7, times 00:00-24:00 and a block ends after it starts', async () => {
+      const { a } = await twoProfiles();
+      for (const bad of [
+        { weekday: 0 },
+        { weekday: 8 },
+        { start: -1 },
+        { end: 1441 },
+        { start: 600, end: 600 },
+      ]) {
+        await expect(insertBlock(owner, { ...a, ...bad })).rejects.toThrow(
+          /check|23514|range/i,
+        );
+      }
+    });
+
+    it('the database refuses overlapping blocks but allows back-to-back ones and other days', async () => {
+      const { a } = await twoProfiles();
+      await insertBlock(app, a);
+      await insertBlock(app, { ...a, start: 720, end: 900 });
+      await insertBlock(app, { ...a, weekday: 2 });
+      await expect(
+        insertBlock(app, { ...a, start: 600, end: 660 }),
+      ).rejects.toThrow(/exclusion|23P01/i);
+    });
+
+    it('the runtime role may delete schedule blocks but never a profile (deactivate instead)', async () => {
+      const { a } = await twoProfiles();
+      await insertBlock(app, a);
+      await expect(
+        app.$executeRawUnsafe(`DELETE FROM practitioner_schedules`),
+      ).resolves.toBe(1);
+      await expect(
+        app.$executeRawUnsafe(`DELETE FROM practitioner_profiles`),
+      ).rejects.toThrow(/permission denied|42501/i);
+    });
+  });
 });

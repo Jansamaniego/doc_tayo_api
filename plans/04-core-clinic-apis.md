@@ -1,7 +1,7 @@
 # Plan 04 — Core Clinic Management APIs (Master Plan Phase 5)
 
 > **Parent:** [`../plan.md`](../plan.md) (source of truth). This plan implements **Phase 5 — Core Clinic Management APIs** only.
-> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2) and 5.1 (patients, M3) are implemented and verified**; 5.2–5.5 are not started and everything below that describes them is still a plan. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
+> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2) and 5.1 (patients, M3) are implemented and verified**, as is the **practitioners and directory half of 5.2 (§6.2)**; the services catalog (§6.3) and 5.3–5.5 are not started and everything below that describes them is still a plan. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
 > **Builds on:** [`01-multitenancy.md`](01-multitenancy.md), [`02-authentication.md`](02-authentication.md) and [`03-user-management-and-authorization.md`](03-user-management-and-authorization.md) (all implemented).
 
 Statements marked **(verified)** were checked against the repository or the development database on 2026-11-24. Everything else is a design decision, or an assumption the M1 spike must confirm (§16).
@@ -87,7 +87,7 @@ Each sub-phase ends with its tests green, its endpoints in `docs/openapi.json`, 
 |---|---|---|---|
 | 5.0 Foundations **(done)** | M1–M2 | Spike, extensions, catalog and role grants, the Phase 5.0 error codes, version helper, branch-day helper, idempotency, D-1 header, D-30 path parameters | — (improves every existing screen) |
 | 5.1 Patients **(done)** | M3 | Patients, numbers, search, duplicates | 6 Patients |
-| 5.2 Practitioners, directory, services | M4 | Profiles, schedules, availability, directory, services, `GET /me` practitioner id | 7 Appointments (pickers) |
+| 5.2 Practitioners, directory **(done)**, services | M4 | Profiles, schedules, availability, directory, services, `GET /me` practitioner id | 7 Appointments (pickers) |
 | 5.3 Appointments | M5 | Booking, transitions, exclusion constraint, day and range queries | 7 Appointments |
 | 5.4 Encounters | M6 | Start, intake, vitals, notes, diagnoses, sign, amend, void, read logging, immutability trigger | 8 Consultations |
 | 5.5 Prescriptions and ICD-10 | M7 | Prescriptions with prescriber snapshot; ICD-10 lookup (D8) | 8 Consultations |
@@ -106,7 +106,7 @@ One Prisma schema file per domain (master plan §6.1): `patients.prisma`, `pract
 | `tenant_counters` | `key` (`patient_number`), `value int` | `UNIQUE(tenant_id, key)`. Incremented in the same transaction as the insert that uses it (§7.1). |
 | `patients` | `patient_number` (text, e.g. `P-000123`), `first_name`, `middle_name?`, `last_name`, `suffix?`, `sex` (`female` \| `male` \| `unknown`), `birth_date? date`, `phone?` (E.164), `email?`, `address_line?`, `city?`, `province?`, `guardian_name?`, `guardian_phone?`, `allergies? text`, `notes? text` (non-clinical, e.g. "prefers Tagalog"), `archived_at?`, `archive_reason?`, `version int`, `created_by_membership_id`, `updated_by_membership_id` | `UNIQUE(tenant_id, patient_number)`; check constraints (non-blank names, number format, E.164 phones, archive date and reason together, `version >= 1`); the runtime role has no `DELETE`; composite GiST index `(tenant_id, search_name gist_trgm_ops)` on the normalised full name (§7.2; spike S4 chose GiST over GIN); index `(tenant_id, phone)`; index `(tenant_id, last_name, first_name)`. No PhilHealth, senior-citizen or PWD numbers yet (Phase 6, data minimisation). |
 | `practitioner_profiles` | `membership_id`, `display_name` (as printed, e.g. "Dra. Ana Cruz, MD"), `specialization?`, `prc_license_number?`, `ptr_number?`, `is_active` | `UNIQUE(tenant_id, membership_id)`; composite FK to `tenant_memberships`. |
-| `practitioner_schedules` | `practitioner_profile_id`, `branch_id`, `weekday` (1–7, ISO), `starts_at time`, `ends_at time` | Check `starts_at < ends_at`; composite FKs to the profile and the branch. Times are wall-clock in the branch's zone. Overlapping blocks for the same practitioner and weekday are refused (exclusion constraint on `int4range` of minutes, or a service check; spike S1). |
+| `practitioner_schedules` | `practitioner_profile_id`, `branch_id`, `weekday` (1–7, ISO), `start_minute`, `end_minute` | Minutes of the day (0–1440), check `start_minute < end_minute`; composite FKs to the profile and the branch. Wall clock of the branch's zone. Overlapping blocks for the same practitioner and weekday are refused by the service and by an exclusion constraint. |
 | `services` | `name`, `description?`, `default_duration_minutes` (5–480), `price numeric(12,2)?`, `currency` (`PHP`), `is_active` | `UNIQUE(tenant_id, name)`. Deactivate, never delete (master plan §6.5). |
 | `appointments` | `branch_id`, `patient_id`, `practitioner_membership_id`, `service_id?`, `kind` (`scheduled` \| `walk_in`), `starts_at`, `ends_at`, `status` (`scheduled` \| `checked_in` \| `completed` \| `cancelled` \| `no_show`), `reason?` (short, non-clinical), `cancel_reason?`, `checked_in_at?`, `version`, `created_by_membership_id`, `updated_by_membership_id` | Check `starts_at < ends_at`; composite FKs to branch, patient, membership, service; **exclusion constraint** (§7.4); index `(tenant_id, branch_id, starts_at)` and `(tenant_id, practitioner_membership_id, starts_at)`. |
 | `encounters` | `patient_id`, `branch_id`, `practitioner_membership_id`, `appointment_id?`, `status` (`draft` \| `finalized` \| `voided`), `chief_complaint?`, `subjective?`, `objective?`, `assessment?`, `plan?` (each text, at most 20 000 characters), `started_at`, `finalized_at?`, `finalized_by_membership_id?`, `void_reason?`, `version`, `created_by_membership_id`, `updated_by_membership_id` | `UNIQUE(tenant_id, appointment_id)` (one encounter per appointment); composite FKs; index `(tenant_id, patient_id, started_at DESC)`. |
@@ -179,16 +179,16 @@ All tenant-scoped, under `/api/v1`, with response DTOs and the existing envelope
 
 Search terms are personal data: `q` is never logged (query strings are already obfuscated, `docs/security-privacy.md`), and search is a `GET` with `Cache-Control: no-store`.
 
-### 6.2 Practitioners and directory (`modules/practitioners`) — sub-phase 5.2
+### 6.2 Practitioners and directory (`modules/practitioners`) — sub-phase 5.2 (**built**)
 
 | Method and path | Permission | Notes |
 |---|---|---|
-| `GET /directory?branchId=&practitionersOnly=` | `directory.read` | Active members: `membershipId`, full name, job title, role names, and `practitioner { profileId, displayName, specialization }` or `null`. No email addresses (data minimisation). |
+| `GET /directory?branchId=&practitionersOnly=` | `directory.read` | Active members: `membershipId`, full name, job title, roles (`key`, `name`), and `practitioner { profileId, displayName, specialization, isActive }` or `null`. Paginated. No email addresses (data minimisation). |
 | `GET /practitioners/:profileId` | `directory.read` | Profile and weekly schedule. |
 | `POST /practitioners` | `practitioners.manage` | `{ membershipId, displayName, specialization?, prcLicenseNumber?, ptrNumber? }`; the membership must be active. |
 | `PATCH /practitioners/:profileId` | `practitioners.manage` | Including `isActive`. |
-| `PUT /practitioners/:profileId/schedule` | `practitioners.manage` | Replaces the whole weekly schedule (`[{ branchId, weekday, startsAt, endsAt }]`): simpler and safer than per-block edits for a small list. |
-| `GET /practitioners/:profileId/availability?branchId=&date=` | `directory.read` | Free intervals on that date (branch zone): schedule minus non-cancelled scheduled appointments. Informational only (D5). |
+| `PUT /practitioners/:profileId/schedule` | `practitioners.manage` | Replaces the whole weekly schedule (`{ blocks: [{ branchId, weekday, startsAt, endsAt }] }`): simpler and safer than per-block edits for a small list. |
+| `GET /practitioners/:profileId/availability?branchId=&date=` | `directory.read` | Free intervals on that date (branch zone): schedule, **minus non-cancelled scheduled appointments from 5.3** (until then the schedule alone). Informational only (D5). |
 | `GET /me` gains `practitionerProfileId` | signed in | `null` without an active clinic or a profile (frontend D-9, first half). |
 
 ### 6.3 Services (`modules/service-catalog`, routes `/services`) — sub-phase 5.2
@@ -422,7 +422,7 @@ src/common/
   time/              (built in 5.0) branch-day.ts (date + zone -> UTC interval) (+ spec)
 src/modules/tenancy/ (built in 5.0) the expected-clinic check lives in tenant.guard.ts
 ```
-Not built yet: the Postgres error-code helper (`getPostgresErrorCode`, spike S2) arrives with the first sub-phase that maps a database error (5.2, schedule overlaps).
+Not built yet: the Postgres error-code helper (`getPostgresErrorCode`, spike S2) arrives with the first sub-phase that maps a database error (5.3, appointment overlaps; schedules did not need it, §19).
 
 Specs sit next to the code; e2e suites in `test/` (§12).
 
@@ -516,7 +516,7 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 | M1 | **Spike** (scratch, not committed): S1–S5 (§16) | **Done (2026-11-24).** Findings in §16; the plan was adjusted (GiST index, idempotency code names, `branch-day` validation) |
 | M2 | **5.0 Foundations:** extensions migration, permission keys and grants, error codes, `update-with-version`, `branch-day`, idempotency (D6), `X-Expected-Tenant-Id` (D7), path parameters in the contract (D-30) | **Done (2026-11-24).** §12.1 (permissions and extensions part), §12.2 (`branch-day`, `update-with-version`), §12.7, §12.12 green; as built: §19 |
 | M3 | **5.1 Patients** | **Done (2026-11-25).** §12.3 green; patients part of `docs/clinical-integration.md` written; as built: §19 |
-| M4 | **5.2 Practitioners, directory, services** | §12.4 green; guide updated |
+| M4 | **5.2 Practitioners, directory, services** | §12.4 green; guide updated. **Partly done (2026-11-25):** practitioners and directory; services pending |
 | M5 | **5.3 Appointments** | §12.5 green; guide updated |
 | M6 | **5.4 Encounters** (without prescriptions) | §12.6 except prescriptions green; immutability part of §12.1 green |
 | M7 | **5.5 Prescriptions and ICD-10** (ICD-10 only with D8) | §12.6 prescriptions green |
@@ -645,3 +645,22 @@ Run on 2026-11-24 in scratch databases and scratch scripts (nothing committed, s
 **Verified (2026-11-25):** lint, format check and typecheck clean; unit tests and the whole e2e suite green; `prisma migrate diff` empty; the 20-way parallel registration gives P-000001 to P-000020; search was measured in spike S4 (the index is the one measured there), not re-measured on the built table.
 
 **Not verified:** the GitHub Actions run and the Docker `migrate` image with the new migration; search latency through the built endpoint on a large data set.
+
+### Sub-phase 5.2, first half — practitioners and directory (§6.2), 2026-11-25
+
+**Built and verified:** migration `20261125000100_practitioners`; `practitioners.prisma`; `modules/practitioners/` (`profiles/`, `schedules/`, `directory/`, `dto/`, two controllers); the six endpoints of §6.2; `GET /me` `practitionerProfileId`; `no-store` on `/directory`; both models in the tenant client and registry; sample practitioners in the dev seed; the clinical guide. Tests: `schedule-blocks.spec.ts`, `practitioners.e2e-spec.ts` (58), the practitioner parts of `clinical-schema` and `dev-seed`, six authorization-matrix rows. **Not built:** the services catalog (§6.3), so M4 is open.
+
+**Deviations from this plan, and why:**
+
+1. **Schedule times are minutes of the day** (`start_minute`, `end_minute`), not `time` columns: Prisma maps `time` to a date in 1970 and cannot express `24:00`. The API speaks `HH:mm`.
+2. **The schedule body is `{ blocks: [...] }`**, not a bare array, so the global validation pipe validates and reports each block (`blocks[1].startsAt`). At most 50 blocks.
+3. **Concurrent replacements are serialised by locking the profile row** (it is updated first in the transaction), not by serializable retries or by mapping the constraint error. The exclusion constraint is the backstop.
+4. **The directory also returns `practitioner.isActive`**: without it an administrator could not find a deactivated profile to reactivate it. `practitionersOnly` and `branchId` list active profiles only.
+5. **`branchId` on the directory means "practitioners scheduled at this branch"**: staff have no branch assignment (D14).
+6. **Availability is the schedule alone** until appointments exist (5.3); back-to-back blocks are merged; hours skipped by daylight saving disappear.
+7. **There is no `GET /practitioners` list**: the directory covers it (§5 mentions a "practitioner list" for `directory.read`).
+8. **Isolation checks live in `practitioners.e2e-spec.ts`** (as for patients).
+9. **D5 and D15 applied** as recommended: schedules are informational, and a practitioner is always a member.
+
+**Verified (2026-11-25):** lint, format check, typecheck, unit and e2e suites green; `prisma migrate diff` empty. **Not verified:** the GitHub Actions run and the Docker `migrate` image with the new migration.
+

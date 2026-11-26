@@ -1,0 +1,50 @@
+// Practitioner profiles and weekly schedules (plans/04-core-clinic-apis.md §4.1).
+// Tenant-owned, with composite relations: a row physically cannot point at
+// another clinic's member, profile or branch.
+
+model PractitionerProfile {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  membershipId     String   @map("membership_id") @db.Uuid
+  /// As printed, e.g. on a prescription: "Dra. Ana Cruz, MD".
+  displayName      String   @map("display_name")
+  specialization   String?
+  prcLicenseNumber String?  @map("prc_license_number")
+  ptrNumber        String?  @map("ptr_number")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant     Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  membership TenantMembership       @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict)
+  schedules  PractitionerSchedule[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, membershipId])
+  @@map("practitioner_profiles")
+}
+
+/// One block of a practitioner's week, in wall-clock time of the branch's zone.
+/// Times are minutes of the day (0-1440, so a block may end at 24:00). The
+/// database also refuses overlapping blocks (an exclusion constraint in the
+/// migration, which Prisma does not model).
+model PractitionerSchedule {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  practitionerProfileId String   @map("practitioner_profile_id") @db.Uuid
+  branchId              String   @map("branch_id") @db.Uuid
+  /// ISO weekday: 1 = Monday ... 7 = Sunday.
+  weekday               Int
+  startMinute           Int      @map("start_minute")
+  endMinute             Int      @map("end_minute")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  profile PractitionerProfile @relation(fields: [tenantId, practitionerProfileId], references: [tenantId, id], onDelete: Restrict)
+  branch  Branch              @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, practitionerProfileId])
+  @@index([tenantId, branchId])
+  @@map("practitioner_schedules")
+}

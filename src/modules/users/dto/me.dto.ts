@@ -82,6 +82,14 @@ export class MeProfileData {
       'Effective permissions in the active clinic (empty when none is selected or the membership is not active). Use them to build menus; the server enforces them regardless.',
   })
   permissions!: string[];
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'Your own practitioner profile in the active clinic ("my schedule"); null without an active clinic or an active profile.',
+  })
+  practitionerProfileId!: string | null;
 }
 export class MeProfileEnvelope {
   @ApiProperty({ type: MeProfileData }) data!: MeProfileData;

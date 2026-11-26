@@ -4,8 +4,11 @@ import { appConfig } from '../config/configuration.js';
 import { RequestContext } from '../context/request-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreatePatientDto } from '../modules/patients/dto/patient.dto.js';
+import type { CreatePractitionerProfileDto } from '../modules/practitioners/dto/practitioner.dto.js';
 import { PatientRecordsService } from '../modules/patients/records/patient-records.service.js';
 import { PatientRegistrationService } from '../modules/patients/registration/patient-registration.service.js';
+import { PractitionerProfilesService } from '../modules/practitioners/profiles/practitioner-profiles.service.js';
+import { PractitionerSchedulesService } from '../modules/practitioners/schedules/practitioner-schedules.service.js';
 import { PasswordHasher } from '../modules/auth/password/password-hasher.js';
 import { TenantOnboardingService } from '../modules/tenants/tenant-onboarding.service.js';
 
@@ -152,6 +155,15 @@ export const DEV_SEED_PATIENTS: {
   ],
 };
 
+const WEEKDAYS_MONDAY_TO_FRIDAY = [1, 2, 3, 4, 5];
+
+/** Office hours on the given weekdays, with a lunch break. */
+const officeHours = (branchName: string, weekdays: number[]) =>
+  weekdays.flatMap((weekday) => [
+    { branchName, weekday, startsAt: '09:00', endsAt: '12:00' },
+    { branchName, weekday, startsAt: '13:00', endsAt: '17:00' },
+  ]);
+
 export interface SeedResult {
   /** False when the clinic already existed (nothing duplicated). */
   created: boolean;
@@ -288,7 +300,109 @@ export async function seedDev(
     patients: DEV_SEED_PATIENTS.lakeside,
   });
 
+  await ensureSamplePractitioner(app, {
+    tenantId,
+    actingEmail: DEV_SEED.ownerEmail,
+    practitionerEmail: DEV_SEED.doctorEmail,
+    profile: {
+      displayName: 'Dr. Dan Doctor, MD',
+      specialization: 'Family Medicine',
+      prcLicenseNumber: '0000001',
+      ptrNumber: 'PTR-DEV-1',
+    },
+    week: [
+      ...officeHours('Main', WEEKDAYS_MONDAY_TO_FRIDAY),
+      {
+        branchName: DEV_SEED.secondBranchName,
+        weekday: 6,
+        startsAt: '09:00',
+        endsAt: '12:00',
+      },
+    ],
+  });
+  await ensureSamplePractitioner(app, {
+    tenantId: second.tenantId,
+    actingEmail: DEV_SEED.secondClinicOwnerEmail,
+    practitionerEmail: DEV_SEED.multiClinicEmail,
+    profile: {
+      displayName: 'Dr. Maya Multi, MD',
+      specialization: 'Pediatrics',
+    },
+    week: officeHours('Main', [1, 3, 5]),
+  });
+
   return { created, tenantId };
+}
+
+/** Runs `action` as a member of the clinic, inside a request context like an HTTP request would have. */
+async function runAsMember<T>(
+  prisma: PrismaService,
+  { tenantId, email }: { tenantId: string; email: string },
+  action: () => Promise<T>,
+): Promise<T> {
+  const member = await prisma.tenantMembership.findFirstOrThrow({
+    where: { tenantId, user: { email } },
+    select: { id: true, userId: true },
+  });
+  return RequestContext.run(
+    { tenantId, userId: member.userId, membershipId: member.id },
+    action,
+  );
+}
+
+/**
+ * A practitioner profile with a weekly schedule for a seeded doctor. Only
+ * created when the member has no profile, so a schedule changed by hand stays.
+ */
+async function ensureSamplePractitioner(
+  app: INestApplicationContext,
+  {
+    tenantId,
+    actingEmail,
+    practitionerEmail,
+    profile,
+    week,
+  }: {
+    tenantId: string;
+    actingEmail: string;
+    practitionerEmail: string;
+    profile: Omit<CreatePractitionerProfileDto, 'membershipId'>;
+    week: {
+      branchName: string;
+      weekday: number;
+      startsAt: string;
+      endsAt: string;
+    }[];
+  },
+): Promise<void> {
+  const prisma = app.get(PrismaService);
+  const practitioner = await prisma.tenantMembership.findFirstOrThrow({
+    where: { tenantId, user: { email: practitionerEmail } },
+    select: { id: true, practitionerProfile: { select: { id: true } } },
+  });
+  if (practitioner.practitionerProfile) return;
+  const branches = await prisma.branch.findMany({
+    where: { tenantId },
+    select: { id: true, name: true },
+  });
+  const branchIdByName = new Map(branches.map((b) => [b.name, b.id]));
+  await runAsMember(prisma, { tenantId, email: actingEmail }, async () => {
+    const created = await app
+      .get(PractitionerProfilesService)
+      .createPractitionerProfile({
+        ...profile,
+        membershipId: practitioner.id,
+      });
+    await app.get(PractitionerSchedulesService).replaceSchedule({
+      profileId: created.id,
+      dto: {
+        blocks: week.map(({ branchName, ...block }) => ({
+          ...block,
+          branchId: branchIdByName.get(branchName)!,
+        })),
+      },
+    });
+  });
 }
 
 /**
@@ -307,36 +421,25 @@ async function ensureSamplePatients(
   const prisma = app.get(PrismaService);
   const registration = app.get(PatientRegistrationService);
   const records = app.get(PatientRecordsService);
-  const registeringMember = await prisma.tenantMembership.findFirstOrThrow({
-    where: { tenantId, user: { email: registeringEmail } },
-    select: { id: true, userId: true },
-  });
-  await RequestContext.run(
-    {
-      tenantId,
-      userId: registeringMember.userId,
-      membershipId: registeringMember.id,
-    },
-    async () => {
-      for (const { archived, ...patient } of patients) {
-        const exists = await prisma.patient.findFirst({
-          where: { tenantId, email: patient.email },
-          select: { id: true },
+  await runAsMember(prisma, { tenantId, email: registeringEmail }, async () => {
+    for (const { archived, ...patient } of patients) {
+      const exists = await prisma.patient.findFirst({
+        where: { tenantId, email: patient.email },
+        select: { id: true },
+      });
+      if (exists) continue;
+      const registered = await registration.registerPatient(patient);
+      if (archived) {
+        await records.archivePatient({
+          patientId: registered.id,
+          dto: {
+            version: registered.version,
+            reason: 'Moved to another clinic',
+          },
         });
-        if (exists) continue;
-        const registered = await registration.registerPatient(patient);
-        if (archived) {
-          await records.archivePatient({
-            patientId: registered.id,
-            dto: {
-              version: registered.version,
-              reason: 'Moved to another clinic',
-            },
-          });
-        }
       }
-    },
-  );
+    }
+  });
 }
 
 /**

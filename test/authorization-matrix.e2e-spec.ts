@@ -44,6 +44,12 @@ const EXPECTED: Record<string, string[]> = {
   'PATCH patients/:patientId': ['patients.manage'],
   'POST patients/:patientId/archive': ['patients.manage'],
   'POST patients/:patientId/unarchive': ['patients.manage'],
+  'GET directory': ['directory.read'],
+  'POST practitioners': ['practitioners.manage'],
+  'GET practitioners/:profileId': ['directory.read'],
+  'PATCH practitioners/:profileId': ['practitioners.manage'],
+  'PUT practitioners/:profileId/schedule': ['practitioners.manage'],
+  'GET practitioners/:profileId/availability': ['directory.read'],
 };
 
 /**
@@ -111,7 +117,7 @@ describe('authorization matrix (real PostgreSQL)', () => {
     async ({ route, role, allowed }) => {
       const [method, path] = route.split(' ') as [string, string];
       const url = `${API}/${path.replace(/:[A-Za-z]+/g, MISSING)}`;
-      const verb = method.toLowerCase() as 'get' | 'post' | 'patch';
+      const verb = method.toLowerCase() as 'get' | 'post' | 'patch' | 'put';
       const res = await request(app.getHttpServer())
         [verb](url)
         .set('Authorization', `Bearer ${tokens[role]}`)
