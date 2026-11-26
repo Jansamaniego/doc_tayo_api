@@ -13,6 +13,7 @@ import { ROLE_TEMPLATES } from '../access-control/catalog.js';
 import { AuditService } from '../audit/audit.service.js';
 import { UserTokenService } from '../auth/flows/user-token.service.js';
 import { MailQueue } from '../mail/mail-queue.service.js';
+import { DEFAULT_SERVICE } from '../service-catalog/default-service.js';
 
 export interface OnboardTenantInput {
   name: string;
@@ -87,7 +88,7 @@ export class TenantOnboardingService {
 
   /**
    * Creates a clinic in ONE transaction: owner user (found or created),
-   * tenant, default branch, the system roles with their template permissions,
+   * tenant, default branch and service, the system roles with their template permissions,
    * the owner membership and the audit entry. Any failure rolls back all of it.
    */
   async onboard(
@@ -126,6 +127,10 @@ export class TenantOnboardingService {
             tenantId: tenant.id,
             name: (input.defaultBranchName ?? 'Main').trim(),
           },
+        });
+
+        await tx.service.create({
+          data: { tenantId: tenant.id, ...DEFAULT_SERVICE },
         });
 
         const permissionKeys = [

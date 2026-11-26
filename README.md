@@ -37,7 +37,7 @@ open http://localhost:3000/api/docs   # Swagger UI (non-production)
 | `test:e2e` | End-to-end tests against the real `doc_tayo_test` database |
 | `docker:build` / `docker:up` / `docker:migrate` / `docker:down` | Build the image / start the API + Postgres in Docker / apply migrations in Docker / stop (see [Docker guide](docs/docker.md)) |
 | `db:bootstrap` | One-time idempotent setup of roles, databases and grants (needs `DB_ADMIN_URL`) |
-| `db:seed:dev` | Builds, then creates the development clinic (owner, clinic admin, doctor, receptionist), a second clinic, a platform admin and sample patients (8 in the first clinic, 2 in the second) and a practitioner profile with a weekly schedule for a doctor in each, all with a known password. Refuses to run in production; safe to repeat (it also puts the seeded staff back to active with their original role) |
+| `db:seed:dev` | Builds, then creates the development clinic (owner, clinic admin, doctor, receptionist), a second clinic, a platform admin, sample patients (8 in the first clinic, 2 in the second), sample services in both and a practitioner profile with a weekly schedule for a doctor in each, all with a known password. Refuses to run in production; safe to repeat (it also puts the seeded staff back to active with their original role) |
 | `admin:grant` | `npm run admin:grant -- <email>`: builds, then gives an existing account the platform-admin role (the only way to grant it; audited, idempotent) |
 | `openapi:export` | Builds, then writes the API contract to `docs/openapi.json` (no database needed). A test fails when the committed file is stale |
 | `db:generate` | `prisma generate` |

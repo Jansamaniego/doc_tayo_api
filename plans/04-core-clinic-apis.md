@@ -1,7 +1,7 @@
 # Plan 04 — Core Clinic Management APIs (Master Plan Phase 5)
 
 > **Parent:** [`../plan.md`](../plan.md) (source of truth). This plan implements **Phase 5 — Core Clinic Management APIs** only.
-> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2) and 5.1 (patients, M3) are implemented and verified**, as is the **practitioners and directory half of 5.2 (§6.2)**; the services catalog (§6.3) and 5.3–5.5 are not started and everything below that describes them is still a plan. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
+> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**; 5.3–5.5 are not started and everything below that describes them is still a plan. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
 > **Builds on:** [`01-multitenancy.md`](01-multitenancy.md), [`02-authentication.md`](02-authentication.md) and [`03-user-management-and-authorization.md`](03-user-management-and-authorization.md) (all implemented).
 
 Statements marked **(verified)** were checked against the repository or the development database on 2026-11-24. Everything else is a design decision, or an assumption the M1 spike must confirm (§16).
@@ -87,7 +87,7 @@ Each sub-phase ends with its tests green, its endpoints in `docs/openapi.json`, 
 |---|---|---|---|
 | 5.0 Foundations **(done)** | M1–M2 | Spike, extensions, catalog and role grants, the Phase 5.0 error codes, version helper, branch-day helper, idempotency, D-1 header, D-30 path parameters | — (improves every existing screen) |
 | 5.1 Patients **(done)** | M3 | Patients, numbers, search, duplicates | 6 Patients |
-| 5.2 Practitioners, directory **(done)**, services | M4 | Profiles, schedules, availability, directory, services, `GET /me` practitioner id | 7 Appointments (pickers) |
+| 5.2 Practitioners, directory, services **(done)** | M4 | Profiles, schedules, availability, directory, services, `GET /me` practitioner id | 7 Appointments (pickers) |
 | 5.3 Appointments | M5 | Booking, transitions, exclusion constraint, day and range queries | 7 Appointments |
 | 5.4 Encounters | M6 | Start, intake, vitals, notes, diagnoses, sign, amend, void, read logging, immutability trigger | 8 Consultations |
 | 5.5 Prescriptions and ICD-10 | M7 | Prescriptions with prescriber snapshot; ICD-10 lookup (D8) | 8 Consultations |
@@ -107,7 +107,7 @@ One Prisma schema file per domain (master plan §6.1): `patients.prisma`, `pract
 | `patients` | `patient_number` (text, e.g. `P-000123`), `first_name`, `middle_name?`, `last_name`, `suffix?`, `sex` (`female` \| `male` \| `unknown`), `birth_date? date`, `phone?` (E.164), `email?`, `address_line?`, `city?`, `province?`, `guardian_name?`, `guardian_phone?`, `allergies? text`, `notes? text` (non-clinical, e.g. "prefers Tagalog"), `archived_at?`, `archive_reason?`, `version int`, `created_by_membership_id`, `updated_by_membership_id` | `UNIQUE(tenant_id, patient_number)`; check constraints (non-blank names, number format, E.164 phones, archive date and reason together, `version >= 1`); the runtime role has no `DELETE`; composite GiST index `(tenant_id, search_name gist_trgm_ops)` on the normalised full name (§7.2; spike S4 chose GiST over GIN); index `(tenant_id, phone)`; index `(tenant_id, last_name, first_name)`. No PhilHealth, senior-citizen or PWD numbers yet (Phase 6, data minimisation). |
 | `practitioner_profiles` | `membership_id`, `display_name` (as printed, e.g. "Dra. Ana Cruz, MD"), `specialization?`, `prc_license_number?`, `ptr_number?`, `is_active` | `UNIQUE(tenant_id, membership_id)`; composite FK to `tenant_memberships`. |
 | `practitioner_schedules` | `practitioner_profile_id`, `branch_id`, `weekday` (1–7, ISO), `start_minute`, `end_minute` | Minutes of the day (0–1440), check `start_minute < end_minute`; composite FKs to the profile and the branch. Wall clock of the branch's zone. Overlapping blocks for the same practitioner and weekday are refused by the service and by an exclusion constraint. |
-| `services` | `name`, `description?`, `default_duration_minutes` (5–480), `price numeric(12,2)?`, `currency` (`PHP`), `is_active` | `UNIQUE(tenant_id, name)`. Deactivate, never delete (master plan §6.5). |
+| `services` | `name`, `description?`, `default_duration_minutes` (5–480), `price numeric(12,2)?`, `currency` (`PHP`), `is_active` | Unique `(tenant_id, lower(name))`. Deactivate, never delete (master plan §6.5). Every clinic has a default "General consultation". |
 | `appointments` | `branch_id`, `patient_id`, `practitioner_membership_id`, `service_id?`, `kind` (`scheduled` \| `walk_in`), `starts_at`, `ends_at`, `status` (`scheduled` \| `checked_in` \| `completed` \| `cancelled` \| `no_show`), `reason?` (short, non-clinical), `cancel_reason?`, `checked_in_at?`, `version`, `created_by_membership_id`, `updated_by_membership_id` | Check `starts_at < ends_at`; composite FKs to branch, patient, membership, service; **exclusion constraint** (§7.4); index `(tenant_id, branch_id, starts_at)` and `(tenant_id, practitioner_membership_id, starts_at)`. |
 | `encounters` | `patient_id`, `branch_id`, `practitioner_membership_id`, `appointment_id?`, `status` (`draft` \| `finalized` \| `voided`), `chief_complaint?`, `subjective?`, `objective?`, `assessment?`, `plan?` (each text, at most 20 000 characters), `started_at`, `finalized_at?`, `finalized_by_membership_id?`, `void_reason?`, `version`, `created_by_membership_id`, `updated_by_membership_id` | `UNIQUE(tenant_id, appointment_id)` (one encounter per appointment); composite FKs; index `(tenant_id, patient_id, started_at DESC)`. |
 | `vital_signs` | `encounter_id`, `measured_at`, `systolic_mmhg?`, `diastolic_mmhg?`, `heart_rate_bpm?`, `respiratory_rate?`, `temperature_c numeric(4,1)?`, `oxygen_saturation_pct?`, `weight_kg numeric(5,2)?`, `height_cm numeric(5,1)?`, `recorded_by_membership_id` | Check constraints for plausible ranges (§7.6); at least one measurement present. |
@@ -191,11 +191,13 @@ Search terms are personal data: `q` is never logged (query strings are already o
 | `GET /practitioners/:profileId/availability?branchId=&date=` | `directory.read` | Free intervals on that date (branch zone): schedule, **minus non-cancelled scheduled appointments from 5.3** (until then the schedule alone). Informational only (D5). |
 | `GET /me` gains `practitionerProfileId` | signed in | `null` without an active clinic or a profile (frontend D-9, first half). |
 
-### 6.3 Services (`modules/service-catalog`, routes `/services`) — sub-phase 5.2
+### 6.3 Services (`modules/service-catalog`, routes `/services`) — sub-phase 5.2 (**built**)
+
+Detailed in the child plan [`04-services-catalog.md`](04-services-catalog.md) (built; decisions S1–S5 answered 2026-11-26: names unique ignoring case, no `version`, no idempotency key, a default "General consultation" for every clinic, `null` price = no fixed price).
 
 | Method and path | Permission | Notes |
 |---|---|---|
-| `GET /services?includeInactive=` | `services.read` | By name. |
+| `GET /services?includeInactive=&page=&pageSize=` | `services.read` | By name ignoring case, paginated, active only by default. |
 | `GET /services/:serviceId` | `services.read` | |
 | `POST /services` | `services.manage` | `price` is a decimal string (`"500.00"`) or `null`; currency `PHP` (D11). |
 | `PATCH /services/:serviceId` | `services.manage` | Including `isActive`. |
@@ -516,7 +518,7 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 | M1 | **Spike** (scratch, not committed): S1–S5 (§16) | **Done (2026-11-24).** Findings in §16; the plan was adjusted (GiST index, idempotency code names, `branch-day` validation) |
 | M2 | **5.0 Foundations:** extensions migration, permission keys and grants, error codes, `update-with-version`, `branch-day`, idempotency (D6), `X-Expected-Tenant-Id` (D7), path parameters in the contract (D-30) | **Done (2026-11-24).** §12.1 (permissions and extensions part), §12.2 (`branch-day`, `update-with-version`), §12.7, §12.12 green; as built: §19 |
 | M3 | **5.1 Patients** | **Done (2026-11-25).** §12.3 green; patients part of `docs/clinical-integration.md` written; as built: §19 |
-| M4 | **5.2 Practitioners, directory, services** | §12.4 green; guide updated. **Partly done (2026-11-25):** practitioners and directory; services pending |
+| M4 | **5.2 Practitioners, directory, services** | §12.4 green; guide updated. **Done:** practitioners and directory 2026-11-25, services 2026-11-26 ([`04-services-catalog.md`](04-services-catalog.md)) |
 | M5 | **5.3 Appointments** | §12.5 green; guide updated |
 | M6 | **5.4 Encounters** (without prescriptions) | §12.6 except prescriptions green; immutability part of §12.1 green |
 | M7 | **5.5 Prescriptions and ICD-10** (ICD-10 only with D8) | §12.6 prescriptions green |
@@ -538,7 +540,7 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 ## 15. Documentation
 
 - **New:** `docs/clinical-integration.md`, the frontend guide for patients, appointments and consultations (like `staff-management-integration.md`), written sub-phase by sub-phase.
-- **Updated:** `docs/authorization.md` (twenty keys and the clinical-role split **done in 5.0**; the two new policies with 5.3/5.4), `docs/error-codes.md` (5.0 codes done; each sub-phase adds its own), `docs/database.md` (extensions, the `immutable_unaccent` function, `idempotency_keys` and the search-index finding **done in 5.0**; exclusion constraint, triggers and the counter table with their sub-phases), `docs/security-privacy.md` (idempotency records and the header **done in 5.0**; medical-record read logging, no-store with 5.4), `docs/api-conventions.md` (path parameters, `X-Expected-Tenant-Id`, `Idempotency-Key`, `version` **done in 5.0**; money as decimal strings with 5.2), `docs/frontend-integration.md` (status table **updated in 5.0**; links and seeded data per sub-phase), `docs/openapi.json` (**regenerated in 5.0**), `README.md` (seed contents, per sub-phase).
+- **Updated:** `docs/authorization.md` (twenty keys and the clinical-role split **done in 5.0**; the two new policies with 5.3/5.4), `docs/error-codes.md` (5.0 codes done; each sub-phase adds its own), `docs/database.md` (extensions, the `immutable_unaccent` function, `idempotency_keys` and the search-index finding **done in 5.0**; exclusion constraint, triggers and the counter table with their sub-phases), `docs/security-privacy.md` (idempotency records and the header **done in 5.0**; medical-record read logging, no-store with 5.4), `docs/api-conventions.md` (path parameters, `X-Expected-Tenant-Id`, `Idempotency-Key`, `version` **done in 5.0**; money as decimal strings **done in 5.2**), `docs/frontend-integration.md` (status table **updated in 5.0**; links and seeded data per sub-phase), `docs/openapi.json` (**regenerated in 5.0**), `README.md` (seed contents, per sub-phase).
 - **ADRs:** ADR-0016 idempotency keys (**written in 5.0**), ADR-0015 immutable clinical records (service rule + trigger; with 5.4), ADR-0017 medical-record access logging (with 5.4). The numbers are reserved in that order.
 - `plan.md`: §0, §3.2 "as built" list, §6.2–§6.3, §7.7 endpoint list, §10 Phase 5, §15 (Q8, Q9 answers).
 
@@ -648,7 +650,7 @@ Run on 2026-11-24 in scratch databases and scratch scripts (nothing committed, s
 
 ### Sub-phase 5.2, first half — practitioners and directory (§6.2), 2026-11-25
 
-**Built and verified:** migration `20261125000100_practitioners`; `practitioners.prisma`; `modules/practitioners/` (`profiles/`, `schedules/`, `directory/`, `dto/`, two controllers); the six endpoints of §6.2; `GET /me` `practitionerProfileId`; `no-store` on `/directory`; both models in the tenant client and registry; sample practitioners in the dev seed; the clinical guide. Tests: `schedule-blocks.spec.ts`, `practitioners.e2e-spec.ts` (58), the practitioner parts of `clinical-schema` and `dev-seed`, six authorization-matrix rows. **Not built:** the services catalog (§6.3), so M4 is open.
+**Built and verified:** migration `20261125000100_practitioners`; `practitioners.prisma`; `modules/practitioners/` (`profiles/`, `schedules/`, `directory/`, `dto/`, two controllers); the six endpoints of §6.2; `GET /me` `practitionerProfileId`; `no-store` on `/directory`; both models in the tenant client and registry; sample practitioners in the dev seed; the clinical guide. Tests: `schedule-blocks.spec.ts`, `practitioners.e2e-spec.ts` (58), the practitioner parts of `clinical-schema` and `dev-seed`, six authorization-matrix rows. The services catalog (§6.3) followed on 2026-11-26 (below).
 
 **Deviations from this plan, and why:**
 
@@ -663,4 +665,8 @@ Run on 2026-11-24 in scratch databases and scratch scripts (nothing committed, s
 9. **D5 and D15 applied** as recommended: schedules are informational, and a practitioner is always a member.
 
 **Verified (2026-11-25):** lint, format check, typecheck, unit and e2e suites green; `prisma migrate diff` empty. **Not verified:** the GitHub Actions run and the Docker `migrate` image with the new migration.
+
+### Sub-phase 5.2, second half — services catalog (§6.3), 2026-11-26
+
+Built and verified; M4 is done. Details, deviations and what was not verified: [`04-services-catalog.md`](04-services-catalog.md) §13. Beyond §6.3 as first written: every clinic has a default service, names are unique ignoring case, and the list is paginated.
 

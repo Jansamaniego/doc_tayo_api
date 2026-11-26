@@ -17,6 +17,9 @@ src/
   modules/tenants/   onboarding + lifecycle services, GET/PATCH /tenant
   modules/branches/  GET/POST/GET :id/PATCH :id /branches
   modules/audit/     AuditService (same-transaction, append-only)
+  modules/patients/  /patients (registration/, search/, records/)
+  modules/practitioners/  /practitioners and /directory (profiles/, schedules/, directory/)
+  modules/service-catalog/  /services (the price list) + the default service every clinic starts with
   modules/auth/      controllers + throttle rules; session/ (tokens, sessions, refresh, cookie, JwtAuthenticator), password/ (hasher, policy), flows/ (login, recovery, setup, change, email change, invitation acceptance, switch tenant)
   modules/users/     /me (GET, PATCH), /me/memberships, /me/sessions, POST /me/password, POST /me/email
   modules/members/   /members (administration/: query, admin service, membership.policy) and /invitations (invitations/); tenant client only

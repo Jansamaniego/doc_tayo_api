@@ -5,6 +5,11 @@ import { RequestContext } from '../context/request-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreatePatientDto } from '../modules/patients/dto/patient.dto.js';
 import type { CreatePractitionerProfileDto } from '../modules/practitioners/dto/practitioner.dto.js';
+import type {
+  CreateServiceDto,
+  UpdateServiceDto,
+} from '../modules/service-catalog/dto/service.dto.js';
+import { ServiceCatalogService } from '../modules/service-catalog/services.service.js';
 import { PatientRecordsService } from '../modules/patients/records/patient-records.service.js';
 import { PatientRegistrationService } from '../modules/patients/registration/patient-registration.service.js';
 import { PractitionerProfilesService } from '../modules/practitioners/profiles/practitioner-profiles.service.js';
@@ -155,6 +160,29 @@ export const DEV_SEED_PATIENTS: {
   ],
 };
 
+type SampleService = CreateServiceDto & Pick<UpdateServiceDto, 'isActive'>;
+
+/** Besides the default service each clinic gets at onboarding. */
+const DEV_SEED_SERVICES: {
+  sunrise: SampleService[];
+  lakeside: SampleService[];
+} = {
+  sunrise: [
+    { name: 'Follow-up', defaultDurationMinutes: 15, price: '300.00' },
+    { name: 'Pediatric check-up', defaultDurationMinutes: 30, price: '600.00' },
+    { name: 'Wound dressing', defaultDurationMinutes: 20, price: '250.00' },
+    {
+      name: 'Medical certificate',
+      defaultDurationMinutes: 10,
+      price: '150.00',
+      isActive: false,
+    },
+  ],
+  lakeside: [
+    { name: 'Vaccination', defaultDurationMinutes: 15, price: '350.00' },
+  ],
+};
+
 const WEEKDAYS_MONDAY_TO_FRIDAY = [1, 2, 3, 4, 5];
 
 /** Office hours on the given weekdays, with a lunch break. */
@@ -300,6 +328,17 @@ export async function seedDev(
     patients: DEV_SEED_PATIENTS.lakeside,
   });
 
+  await ensureSampleServices(app, {
+    tenantId,
+    actingEmail: DEV_SEED.ownerEmail,
+    services: DEV_SEED_SERVICES.sunrise,
+  });
+  await ensureSampleServices(app, {
+    tenantId: second.tenantId,
+    actingEmail: DEV_SEED.secondClinicOwnerEmail,
+    services: DEV_SEED_SERVICES.lakeside,
+  });
+
   await ensureSamplePractitioner(app, {
     tenantId,
     actingEmail: DEV_SEED.ownerEmail,
@@ -348,6 +387,41 @@ async function runAsMember<T>(
     { tenantId, userId: member.userId, membershipId: member.id },
     action,
   );
+}
+
+/**
+ * Adds the sample services whose name the clinic does not have yet, so a
+ * price changed by hand stays.
+ */
+async function ensureSampleServices(
+  app: INestApplicationContext,
+  {
+    tenantId,
+    actingEmail,
+    services,
+  }: { tenantId: string; actingEmail: string; services: SampleService[] },
+): Promise<void> {
+  const prisma = app.get(PrismaService);
+  const catalog = app.get(ServiceCatalogService);
+  await runAsMember(prisma, { tenantId, email: actingEmail }, async () => {
+    for (const { isActive, ...service } of services) {
+      const exists = await prisma.service.findFirst({
+        where: {
+          tenantId,
+          name: { equals: service.name, mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
+      if (exists) continue;
+      const created = await catalog.createService(service);
+      if (isActive === false) {
+        await catalog.updateService({
+          serviceId: created.id,
+          dto: { isActive },
+        });
+      }
+    }
+  });
 }
 
 /**

@@ -42,6 +42,7 @@ model Tenant {
 
   practitionerProfiles  PractitionerProfile[]
   practitionerSchedules PractitionerSchedule[]
+  services              Service[]
 
   rolePermissions RolePermission[]
   membershipRoles MembershipRole[]

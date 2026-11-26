@@ -8,6 +8,7 @@ import {
   ROLE_TEMPLATES,
 } from '../src/modules/access-control/catalog.js';
 import { AuditService } from '../src/modules/audit/audit.service.js';
+import { DEFAULT_SERVICE } from '../src/modules/service-catalog/default-service.js';
 import { TenantLifecycleService } from '../src/modules/tenants/tenant-lifecycle.service.js';
 import {
   type OnboardTenantInput,
@@ -67,6 +68,7 @@ describe('Tenant onboarding and lifecycle (real PostgreSQL)', () => {
     rolePermissions: await owner.rolePermission.count(),
     memberships: await owner.tenantMembership.count(),
     membershipRoles: await owner.membershipRole.count(),
+    services: await owner.service.count(),
     audit: await owner.auditLog.count(),
   });
   const EMPTY = {
@@ -77,6 +79,7 @@ describe('Tenant onboarding and lifecycle (real PostgreSQL)', () => {
     rolePermissions: 0,
     memberships: 0,
     membershipRoles: 0,
+    services: 0,
     audit: 0,
   };
 
@@ -157,6 +160,28 @@ describe('Tenant onboarding and lifecycle (real PostgreSQL)', () => {
         actorUserId: actor.id,
         actorMembershipId: null,
       });
+    });
+
+    it('gives the clinic one default service, without an audit row of its own', async () => {
+      const result = await onboarding.onboard(input(), { userId: null });
+
+      expect(DEFAULT_SERVICE).toEqual({
+        name: 'General consultation',
+        defaultDurationMinutes: 30,
+      });
+      const services = await owner.service.findMany();
+      expect(services).toHaveLength(1);
+      expect(services[0]).toMatchObject({
+        ...DEFAULT_SERVICE,
+        tenantId: result.tenantId,
+        description: null,
+        price: null,
+        currency: 'PHP',
+        isActive: true,
+      });
+      expect(
+        await owner.auditLog.count({ where: { action: 'service.created' } }),
+      ).toBe(0);
     });
 
     it('honors timezone and default branch name; defaults otherwise', async () => {

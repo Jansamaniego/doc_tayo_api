@@ -50,6 +50,10 @@ const EXPECTED: Record<string, string[]> = {
   'PATCH practitioners/:profileId': ['practitioners.manage'],
   'PUT practitioners/:profileId/schedule': ['practitioners.manage'],
   'GET practitioners/:profileId/availability': ['directory.read'],
+  'GET services': ['services.read'],
+  'POST services': ['services.manage'],
+  'GET services/:serviceId': ['services.read'],
+  'PATCH services/:serviceId': ['services.manage'],
 };
 
 /**

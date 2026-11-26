@@ -380,6 +380,47 @@ describe('development seed (real PostgreSQL)', () => {
     });
   });
 
+  describe('sample services (sub-phase 5.2)', () => {
+    const seededServices = async () =>
+      (await owner.service.findMany({ include: { tenant: true } }))
+        .map(
+          (s) =>
+            `${s.tenant.slug}|${s.name}|${s.defaultDurationMinutes}|${s.price?.toFixed(2) ?? '-'}|${s.isActive}`,
+        )
+        .sort();
+
+    it('gives both clinics a price list around the default service, once', async () => {
+      await seedDev(app);
+      await seedDev(app);
+      const sunrise = DEV_SEED.clinicSlug;
+      const lakeside = DEV_SEED.secondClinicSlug;
+      expect(await seededServices()).toEqual(
+        [
+          `${sunrise}|General consultation|30|-|true`,
+          `${sunrise}|Follow-up|15|300.00|true`,
+          `${sunrise}|Pediatric check-up|30|600.00|true`,
+          `${sunrise}|Wound dressing|20|250.00|true`,
+          `${sunrise}|Medical certificate|10|150.00|false`,
+          `${lakeside}|General consultation|30|-|true`,
+          `${lakeside}|Vaccination|15|350.00|true`,
+        ].sort(),
+      );
+    });
+
+    it('keeps a price someone changed', async () => {
+      await seedDev(app);
+      await owner.service.updateMany({
+        where: { name: 'Follow-up' },
+        data: { price: '999.00' },
+      });
+      await seedDev(app);
+      const followUps = await owner.service.findMany({
+        where: { name: 'Follow-up' },
+      });
+      expect(followUps.map((s) => s.price?.toFixed(2))).toEqual(['999.00']);
+    });
+  });
+
   describe('sample practitioners (sub-phase 5.2)', () => {
     it('gives each seeded doctor a profile and a weekly schedule, once', async () => {
       await seedDev(app);

@@ -7,6 +7,7 @@ import {
   type PermissionKey,
   ROLE_TEMPLATES,
 } from '../src/modules/access-control/catalog.js';
+import { DEFAULT_SERVICE } from '../src/modules/service-catalog/default-service.js';
 import {
   createAppClient,
   createOwnerClient,
@@ -560,6 +561,86 @@ describe('clinical schema foundations (real PostgreSQL)', () => {
       await expect(
         app.$executeRawUnsafe(`DELETE FROM practitioner_profiles`),
       ).rejects.toThrow(/permission denied|42501/i);
+    });
+  });
+
+  describe('services (sub-phase 5.2, plans/04-services-catalog.md §4)', () => {
+    const insertService = (
+      client: PrismaClient,
+      service: {
+        tenantId: string;
+        name?: string;
+        minutes?: number;
+        price?: string | null;
+        currency?: string;
+      },
+    ) =>
+      client.$executeRawUnsafe(
+        `INSERT INTO services (id, tenant_id, name, default_duration_minutes, price, currency)
+         VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4::numeric, $5)`,
+        service.tenantId,
+        service.name ?? 'Consultation',
+        service.minutes ?? 30,
+        service.price ?? null,
+        service.currency ?? 'PHP',
+      );
+
+    it('checks refuse a blank name, a duration outside 5-480, a negative price and another currency', async () => {
+      const clinic = await seedClinic(owner, 'svc', []);
+      for (const bad of [
+        { name: '   ' },
+        { minutes: 4 },
+        { minutes: 481 },
+        { price: '-0.01' },
+        { currency: 'USD' },
+      ]) {
+        await expect(
+          insertService(owner, { ...clinic, ...bad }),
+        ).rejects.toThrow(/check|23514/i);
+      }
+    });
+
+    it('a name is unique per clinic, ignoring case', async () => {
+      const first = await seedClinic(owner, 'svc-a', []);
+      const second = await seedClinic(owner, 'svc-b', []);
+      await insertService(app, first);
+      await insertService(app, second);
+      await expect(
+        insertService(app, { ...first, name: 'CONSULTATION' }),
+      ).rejects.toThrow(/unique|23505/i);
+    });
+
+    it('the runtime role never deletes a service (deactivate instead)', async () => {
+      const clinic = await seedClinic(owner, 'svc', []);
+      await insertService(app, clinic);
+      await expect(
+        app.$executeRawUnsafe(`DELETE FROM services`),
+      ).rejects.toThrow(/permission denied|42501/i);
+    });
+
+    it('the migration gives an existing clinic one default service, and never a second', async () => {
+      const without = await seedClinic(owner, 'svc-without', []);
+      const having = await seedClinic(owner, 'svc-having', []);
+      await insertService(owner, { ...having, name: 'general Consultation' });
+      const backfill = statementsOf('_services').filter((statement) =>
+        statement.startsWith('INSERT INTO'),
+      );
+      expect(backfill).toHaveLength(1);
+      await owner.$executeRawUnsafe(backfill[0]!);
+      await owner.$executeRawUnsafe(backfill[0]!);
+
+      const rows = await owner.service.findMany();
+      expect(rows.filter((r) => r.tenantId === having.tenantId)).toHaveLength(
+        1,
+      );
+      const added = rows.filter((r) => r.tenantId === without.tenantId);
+      expect(added).toHaveLength(1);
+      expect(added[0]).toMatchObject({
+        ...DEFAULT_SERVICE,
+        price: null,
+        currency: 'PHP',
+        isActive: true,
+      });
     });
   });
 });
