@@ -32,4 +32,6 @@ Files: `.env` (development, gitignored), `.env.test` (tests, gitignored). Templa
 | `MAIL_FROM` | production | `DocTayo <no-reply@doctayo.local>` | Sender, e.g. `DocTayo <no-reply@example.com>`. |
 | `OUTBOX_RELAY` | no | `on` | `off` = this process does not deliver queued email (tests use `off` and drive delivery). |
 
+Locally both database URLs point at the Compose PostgreSQL on `localhost:5434` (`.env.example`, `.env.test.example`; [docker.md](docker.md)). Inside Compose the containers use `postgres:5432`, set by `docker-compose.yml`.
+
 One-off tooling variable: `DB_ADMIN_URL` (admin connection used only by `npm run db:bootstrap`; never stored in `.env`).

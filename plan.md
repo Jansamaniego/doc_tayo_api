@@ -89,11 +89,11 @@ The Phase 1 foundation is in place. Everything below was verified against the re
 
 | | Local development (implemented) | Production (target, not provisioned) |
 |---|---|---|
-| API | `api` service in Docker Compose, `NODE_ENV=development`, published on `127.0.0.1:3000` | The same image on a container host (for example AWS EC2) with `NODE_ENV=production` |
-| PostgreSQL | `postgres` service (`postgres:17-alpine`), reached by the API at `postgres:5432` over the Compose network; data in the named volume `pgdata`; published on `127.0.0.1:5434` for DBeaver | External managed PostgreSQL (for example AWS RDS) supplied through `DATABASE_URL` |
+| API | On the developer's machine (`npm run start:dev`); the `api` service in Docker Compose (`NODE_ENV=development`, published on `127.0.0.1:3000`) runs the built image | The same image on a container host (for example AWS EC2) with `NODE_ENV=production` |
+| PostgreSQL | `postgres` service (`postgres:17-alpine`), reached by the API at `postgres:5432` over the Compose network; data in the named volume `pgdata`; published on `127.0.0.1:5434` for the npm scripts, the tests and DBeaver | External managed PostgreSQL (for example AWS RDS) supplied through `DATABASE_URL` |
 | DB TLS | `DATABASE_SSL=disable` (private Docker network) | `require` or `verify-full` (validation rejects `disable` in production). A provider-specific CA bundle is supplied through Node's `NODE_EXTRA_CA_CERTS`, which needs no code change |
-| Migrations | `docker compose run --rm migrate` (one-off job, owner role, waits for a healthy database, never runs on API start) | A separate release step using the `migrate` image with `DATABASE_MIGRATION_URL`. The running API never receives the owner credentials |
-| Secrets | Throwaway dev defaults in `docker-compose.yml`, overridable via `DB_OWNER_PASSWORD`, `DB_APP_PASSWORD`, `POSTGRES_SUPERUSER_PASSWORD`; `.env` is gitignored and not used by Compose for the API's database URL | From the host's secret store; never in a Dockerfile, Compose file or Git |
+| Migrations | `npm run db:migrate:deploy` from the host, or `docker compose run --rm migrate` (one-off job, owner role, waits for a healthy database, never runs on API start) | A separate release step using the `migrate` image with `DATABASE_MIGRATION_URL`. The running API never receives the owner credentials |
+| Secrets | Throwaway dev defaults in `docker-compose.yml`, overridable via `DB_OWNER_PASSWORD`, `DB_APP_PASSWORD`, `POSTGRES_SUPERUSER_PASSWORD`; `.env` is gitignored, points the host at `localhost:5434` and is not used by Compose for the containers' database URLs | From the host's secret store; never in a Dockerfile, Compose file or Git |
 | Other services | None | None yet |
 
 Local Compose services: `api`, `postgres`, `migrate` (profile `tools`, so `up` never runs it). Commands: `docker compose up --build -d`, `docker compose run --rm migrate`, `docker compose down` (keeps data), `docker compose down -v` (**deletes the database volume**). Full guide: `docs/docker.md`; rationale: ADR-0007.

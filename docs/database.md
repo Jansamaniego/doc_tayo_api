@@ -14,12 +14,22 @@ One PostgreSQL database, `public` schema, shared by all tenants (see `plan.md` �
 
 ## Local setup
 
-Requires PostgreSQL ≥ 15 on `localhost:5432`.
+Local development uses the PostgreSQL 17 container of [`docker-compose.yml`](../docker-compose.yml), published on `localhost:5434` ([Docker guide](docker.md)). `.env.example` and `.env.test.example` point there.
 
 ```bash
-DB_ADMIN_URL=postgresql://postgres:<password>@localhost:5432/postgres npm run db:bootstrap
+docker compose up -d postgres   # start the database
+npm run db:migrate:deploy       # apply the migrations (also after pulling new ones)
+npm run db:seed:dev             # optional sample data
 ```
-This creates the roles, `doc_tayo` (reused if it exists) and `doc_tayo_test`, and sets grants. It only adds roles/databases and changes ownership of those two databases; re-running is safe. The development role passwords in `.env.example` are throwaway values for a local machine — change them anywhere else.
+
+On its first start with an empty volume the container runs `scripts/db/bootstrap.sql`, which creates the roles, `doc_tayo` and `doc_tayo_test`, and the grants. Data lives in the `pgdata` volume: `docker compose down` keeps it, `docker compose down -v` **deletes it**. DBeaver and `psql` connect to `localhost:5434`. The development role passwords in `.env.example` are throwaway values for a local machine — change them anywhere else.
+
+**A PostgreSQL that Compose does not run** (≥ 15, for example a server installed on your machine): put its host and port in the env files and set it up once with an admin login (needs `psql`):
+
+```bash
+DB_ADMIN_URL=postgresql://postgres:<password>@<host>:<port>/postgres npm run db:bootstrap
+```
+It creates the same roles, databases and grants; an existing `doc_tayo` is reused. It only adds roles and databases and changes ownership of those two databases; re-running is safe.
 
 ## Prisma
 
@@ -55,4 +65,4 @@ Conventions in force: snake_case plural tables, UUIDv7 ids generated **by the cl
 
 ## Test database
 
-`doc_tayo_test` is separate from development data. The e2e global setup refuses any database whose name does not end in `_test`, then runs `migrate deploy`. `npm run db:test:reset` resets it (Prisma requires confirmation because it is destructive). **After a reset, re-run `scripts/db/bootstrap.sql`**: Prisma may recreate the schema and drop the runtime role's grants (not verified; re-running is idempotent and safe).
+`doc_tayo_test` is separate from development data. The e2e global setup refuses any database whose name does not end in `_test`, then runs `migrate deploy`. `npm run db:test:reset` resets it (Prisma requires confirmation because it is destructive). **After a reset, re-run the bootstrap** (Compose: `docker compose exec postgres sh /docker-entrypoint-initdb.d/10-bootstrap.sh`, not verified; any other server: `npm run db:bootstrap`): Prisma may recreate the schema and drop the runtime role's grants (not verified; re-running is idempotent and safe).

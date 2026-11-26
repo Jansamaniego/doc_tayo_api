@@ -2,21 +2,24 @@
 
 Backend for DocTayo, a multi-tenant clinic management system. NestJS 12 · TypeScript (ESM) · Prisma 7 · PostgreSQL 17 · REST under `/api/v1`.
 
-The master roadmap is [`plan.md`](plan.md); this repository is in **Phase 5 (core clinic APIs)**, specified in [`plans/04-core-clinic-apis.md`](plans/04-core-clinic-apis.md): sub-phase 5.0 (clinical foundations) is done, the clinical endpoints follow sub-phase by sub-phase. Done before it: Phase 4, user management and authorization ([`plans/03-user-management-and-authorization.md`](plans/03-user-management-and-authorization.md)); Phase 3, authentication ([`plans/02-authentication.md`](plans/02-authentication.md)); Phase 2: [`plans/01-multitenancy.md`](plans/01-multitenancy.md); Phase 1: [`plans/00-project-foundation.md`](plans/00-project-foundation.md). Frontend work lives in a separate project.
+The master roadmap is [`plan.md`](plan.md); this repository is in **Phase 5 (core clinic APIs)**, specified in [`plans/04-core-clinic-apis.md`](plans/04-core-clinic-apis.md): sub-phases 5.0 (clinical foundations), 5.1 (patients) and 5.2 (practitioners, directory, services) are done; appointments, consultations and prescriptions follow. Done before it: Phase 4, user management and authorization ([`plans/03-user-management-and-authorization.md`](plans/03-user-management-and-authorization.md)); Phase 3, authentication ([`plans/02-authentication.md`](plans/02-authentication.md)); Phase 2: [`plans/01-multitenancy.md`](plans/01-multitenancy.md); Phase 1: [`plans/00-project-foundation.md`](plans/00-project-foundation.md). Frontend work lives in a separate project.
 
 ## Quick start
 
-Requirements: Node ≥ 24 (see `.nvmrc`), PostgreSQL ≥ 15 on `localhost:5432` with an admin login (e.g. `postgres`) and a database named `doc_tayo`, and the `psql` client.
+Requirements: Node ≥ 24 (see `.nvmrc`) and Docker with Compose. PostgreSQL runs in Docker, published on `localhost:5434`; the API runs on your machine with npm.
 
 ```bash
 npm ci
 cp .env.example .env            # then set JWT_ACCESS_SECRET (openssl rand -base64 48) and, if you use them, the Observe keys
 cp .env.test.example .env.test
-DB_ADMIN_URL=postgresql://postgres:<password>@localhost:5432/postgres npm run db:bootstrap   # once: roles, doc_tayo(_test), grants
+docker compose up -d postgres   # first start also creates the roles, doc_tayo and doc_tayo_test
 npm run db:generate             # Prisma client -> src/generated (gitignored)
-npm run db:migrate:deploy       # applies the migrations (tenancy foundation, authentication)
+npm run db:migrate:deploy       # applies the migrations; repeat after pulling new ones
+npm run db:seed:dev             # optional: sample clinics, accounts and data
 npm run start:dev
 ```
+
+Day to day: `docker compose up -d postgres` and `npm run start:dev`. To run the API in Docker as well, see the [Docker guide](docs/docker.md).
 
 Check it works:
 
@@ -34,9 +37,9 @@ open http://localhost:3000/api/docs   # Swagger UI (non-production)
 | `build` | Generate the Prisma client and compile |
 | `lint`, `format`, `format:check`, `typecheck` | oxlint (type-aware), Prettier, `tsc --noEmit` |
 | `test` | Unit + architecture tests (no database needed) |
-| `test:e2e` | End-to-end tests against the real `doc_tayo_test` database |
+| `test:e2e` | End-to-end tests against the real `doc_tayo_test` database (the Compose `postgres` must be running) |
 | `docker:build` / `docker:up` / `docker:migrate` / `docker:down` | Build the image / start the API + Postgres in Docker / apply migrations in Docker / stop (see [Docker guide](docs/docker.md)) |
-| `db:bootstrap` | One-time idempotent setup of roles, databases and grants (needs `DB_ADMIN_URL`) |
+| `db:bootstrap` | Only for a PostgreSQL that Compose does not run (the Compose one sets itself up): idempotent setup of roles, databases and grants (needs `DB_ADMIN_URL` and `psql`) |
 | `db:seed:dev` | Builds, then creates the development clinic (owner, clinic admin, doctor, receptionist), a second clinic, a platform admin, sample patients (8 in the first clinic, 2 in the second), sample services in both and a practitioner profile with a weekly schedule for a doctor in each, all with a known password. Refuses to run in production; safe to repeat (it also puts the seeded staff back to active with their original role) |
 | `admin:grant` | `npm run admin:grant -- <email>`: builds, then gives an existing account the platform-admin role (the only way to grant it; audited, idempotent) |
 | `openapi:export` | Builds, then writes the API contract to `docs/openapi.json` (no database needed). A test fails when the committed file is stale |
