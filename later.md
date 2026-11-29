@@ -31,6 +31,9 @@ Rules:
 | L-10 | Hard delete of never-used branches (today: deactivate only, no `DELETE /branches`) | Something references branches and the "never used" rule can be checked | plans/01 §9 |
 | L-11 | SMS reminders and push notifications | An SMS provider is chosen (Q6) | plan.md §13, Q6 |
 | L-12 | Analytics, PhilHealth claims, lab/HL7/FHIR integrations | After the core clinic phases | plan.md §13 |
+| L-30 | Block whole days for a practitioner or branch (leave, holidays): no bookings, and availability shows none | A clinic asks for it, or clinicians answer Q8 item 5 | plans/04-appointments A12 |
+| L-31 | Recurring appointments (a series booked at once) | Clinics with regular follow-ups ask for it | plans/04-appointments A12 |
+| L-32 | Undo an appointment transition (un-check-in, reinstate a cancelled or no-show appointment) | Reception reports mistakes that booking again does not solve | plans/04-appointments A6, A12 |
 
 ## Security and data
 

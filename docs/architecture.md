@@ -20,6 +20,7 @@ src/
   modules/patients/  /patients (registration/, search/, records/)
   modules/practitioners/  /practitioners and /directory (profiles/, schedules/, directory/)
   modules/service-catalog/  /services (the price list) + the default service every clinic starts with
+  modules/appointments/  /appointments and /patients/:patientId/appointments (booking/, lifecycle/, queries/)
   modules/auth/      controllers + throttle rules; session/ (tokens, sessions, refresh, cookie, JwtAuthenticator), password/ (hasher, policy), flows/ (login, recovery, setup, change, email change, invitation acceptance, switch tenant)
   modules/users/     /me (GET, PATCH), /me/memberships, /me/sessions, POST /me/password, POST /me/email
   modules/members/   /members (administration/: query, admin service, membership.policy) and /invitations (invitations/); tenant client only
@@ -34,7 +35,7 @@ src/
 
 1. `requestIdMiddleware` (raw Express, before body parsers) sets `req.requestId` and `X-Request-Id`.
 2. Access-log middleware (one line per request: method, path **without query**, status, duration, request id).
-3. Helmet (strict CSP; relaxed only on `/api/docs`), `Cache-Control: no-store` on `/api/v1/auth/*` and `/api/v1/me*`, CORS, JSON body parser (1 MB), cookie parser.
+3. Helmet (strict CSP; relaxed only on `/api/docs`), `Cache-Control: no-store` on the routes listed in [api-conventions.md](api-conventions.md), CORS, JSON body parser (1 MB), cookie parser.
 4. `requestContextMiddleware` (mounted by `TenancyModule.configure`, i.e. AFTER the body parsers) opens the AsyncLocalStorage context with the request id and IP. It cannot live in `applyAppSetup`: Node loses the context across the socket events body-parser waits on.
 5. Global guards, in order: `ThrottlerGuard` (rate limits, before authentication) -> `AuthGuard` (`JwtAuthenticator`: token + session re-check -> user, session, active tenant, platform role) -> `PlatformAdminGuard` (only `@PlatformAdmin()` routes: platform admins pass) -> `TenantGuard` (verified membership -> tenant, permissions) -> `PermissionsGuard` (deny by default). `@Public()` skips everything after the throttler; `@TenantNotRequired()` and `@PlatformAdmin()` skip the last two.
 6. Routing under `/api/v1` (version-neutral for health) -> validation pipe -> handler.

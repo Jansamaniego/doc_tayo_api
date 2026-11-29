@@ -1,8 +1,19 @@
 import type { INestApplicationContext } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
+import { TZDate } from '@date-fns/tz';
 import { appConfig } from '../config/configuration.js';
 import { RequestContext } from '../context/request-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { TenantPrismaService } from '../prisma/tenant-prisma.service.js';
+import { Clock } from '../common/security/clock.js';
+import {
+  getBranchDate,
+  getBranchDayInterval,
+} from '../common/time/branch-day.js';
+import { AuditService } from '../modules/audit/audit.service.js';
+import { AppointmentBookingService } from '../modules/appointments/booking/appointment-booking.service.js';
+import { SLOT_HOLDING_APPOINTMENT_FILTER } from '../modules/appointments/lifecycle/appointment.policy.js';
+import { AppointmentTransitionsService } from '../modules/appointments/lifecycle/appointment-transitions.service.js';
 import type { CreatePatientDto } from '../modules/patients/dto/patient.dto.js';
 import type { CreatePractitionerProfileDto } from '../modules/practitioners/dto/practitioner.dto.js';
 import type {
@@ -182,6 +193,78 @@ const DEV_SEED_SERVICES: {
     { name: 'Vaccination', defaultDurationMinutes: 15, price: '350.00' },
   ],
 };
+
+interface SampleAppointment {
+  /** 0 = today in the branch's zone, 1 = tomorrow. */
+  daysAhead: 0 | 1;
+  patientEmail: string;
+  /** `HH:mm` in the branch's zone; absent for the walk-in. */
+  startsAt?: string;
+  minutes?: number;
+  serviceName?: string;
+  reason?: string;
+  outcome?: 'checked_in' | 'cancelled';
+}
+
+/**
+ * A front desk's day (sub-phase 5.3): booked, checked in, cancelled and a
+ * walk-in today, plus one visit tomorrow. The walk-in marks a day as seeded.
+ */
+const DEV_SEED_APPOINTMENTS: {
+  sunrise: SampleAppointment[];
+  lakeside: SampleAppointment[];
+} = {
+  sunrise: [
+    {
+      daysAhead: 0,
+      patientEmail: 'juan.delacruz@patients.test',
+      startsAt: '09:00',
+      reason: 'Annual check-up',
+    },
+    {
+      daysAhead: 0,
+      patientEmail: 'maria.santos@patients.test',
+      startsAt: '09:30',
+    },
+    {
+      daysAhead: 0,
+      patientEmail: 'jose.pena@patients.test',
+      startsAt: '10:30',
+      minutes: 15,
+      serviceName: 'Follow-up',
+      reason: 'Follow-up on lab results',
+    },
+    {
+      daysAhead: 0,
+      patientEmail: 'angela.reyes@patients.test',
+      startsAt: '11:00',
+      outcome: 'checked_in',
+    },
+    {
+      daysAhead: 0,
+      patientEmail: 'pedro.bautista@patients.test',
+      startsAt: '11:30',
+      outcome: 'cancelled',
+    },
+    { daysAhead: 0, patientEmail: 'lourdes.navarro@patients.test' },
+    {
+      daysAhead: 1,
+      patientEmail: 'maria.theresa.santos@patients.test',
+      startsAt: '14:00',
+    },
+  ],
+  lakeside: [
+    {
+      daysAhead: 0,
+      patientEmail: 'liza.mendoza@patients.test',
+      startsAt: '10:00',
+    },
+  ],
+};
+
+/** When the seeded desk "opens": every sample time of the day is still ahead. */
+const SEED_DESK_OPENING_TIME = '08:45';
+const DEFAULT_SAMPLE_APPOINTMENT_MINUTES = 30;
 
 const WEEKDAYS_MONDAY_TO_FRIDAY = [1, 2, 3, 4, 5];
 
@@ -370,6 +453,19 @@ export async function seedDev(
     week: officeHours('Main', [1, 3, 5]),
   });
 
+  await ensureSampleAppointments(app, {
+    tenantId,
+    actingEmail: DEV_SEED.receptionistEmail,
+    practitionerEmail: DEV_SEED.doctorEmail,
+    appointments: DEV_SEED_APPOINTMENTS.sunrise,
+  });
+  await ensureSampleAppointments(app, {
+    tenantId: second.tenantId,
+    actingEmail: DEV_SEED.secondClinicOwnerEmail,
+    practitionerEmail: DEV_SEED.multiClinicEmail,
+    appointments: DEV_SEED_APPOINTMENTS.lakeside,
+  });
+
   return { created, tenantId };
 }
 
@@ -476,6 +572,161 @@ async function ensureSamplePractitioner(
         })),
       },
     });
+  });
+}
+
+/**
+ * Books the sample appointments at the "Main" branch for the days that have
+ * none yet, so running again on the same day adds nothing. The real services
+ * run with a clock set to this morning: otherwise a seed run in the afternoon
+ * would refuse the morning's bookings as already past.
+ */
+async function ensureSampleAppointments(
+  app: INestApplicationContext,
+  {
+    tenantId,
+    actingEmail,
+    practitionerEmail,
+    appointments,
+  }: {
+    tenantId: string;
+    actingEmail: string;
+    practitionerEmail: string;
+    appointments: SampleAppointment[];
+  },
+): Promise<void> {
+  const prisma = app.get(PrismaService);
+  const branch = await prisma.branch.findUniqueOrThrow({
+    where: { tenantId_name: { tenantId, name: 'Main' } },
+    select: {
+      id: true,
+      timezone: true,
+      tenant: { select: { timezone: true } },
+    },
+  });
+  const timeZone = branch.timezone ?? branch.tenant.timezone;
+  const practitioner = await prisma.tenantMembership.findFirstOrThrow({
+    where: { tenantId, user: { email: practitionerEmail } },
+    select: { id: true },
+  });
+
+  const now = new Date();
+  const todayParts = getBranchDate({ instant: now, timeZone })
+    .split('-')
+    .map(Number) as [number, number, number];
+  const getSeedInstant = (daysAhead: number, clockTime: string) => {
+    const [year, month, day] = todayParts;
+    const [hours, minutes] = clockTime.split(':').map(Number) as [
+      number,
+      number,
+    ];
+    return new Date(
+      new TZDate(
+        year,
+        month - 1,
+        day + daysAhead,
+        hours,
+        minutes,
+        0,
+        timeZone,
+      ).getTime(),
+    );
+  };
+  const deskOpensAt = getSeedInstant(0, SEED_DESK_OPENING_TIME);
+  const seedClock: Clock = { now: () => new Date(deskOpensAt) };
+  const deskServiceDependencies = [
+    app.get(TenantPrismaService),
+    app.get(RequestContext),
+    app.get(AuditService),
+    seedClock,
+  ] as const;
+  const booking = new AppointmentBookingService(...deskServiceDependencies);
+  const transitions = new AppointmentTransitionsService(
+    ...deskServiceDependencies,
+  );
+
+  await runAsMember(prisma, { tenantId, email: actingEmail }, async () => {
+    for (const daysAhead of [0, 1]) {
+      const day = getBranchDayInterval({
+        date: getBranchDate({
+          instant: getSeedInstant(daysAhead, '12:00'),
+          timeZone,
+        }),
+        timeZone,
+      });
+      const alreadySeeded = await prisma.appointment.findFirst({
+        where: {
+          tenantId,
+          practitionerMembershipId: practitioner.id,
+          startsAt: { gte: day.startsAt, lt: day.endsAt },
+          // Today also holds yesterday's "tomorrow" visit; its walk-in tells them apart.
+          ...(daysAhead === 0 && { kind: 'walk_in' as const }),
+        },
+        select: { id: true },
+      });
+      if (alreadySeeded) continue;
+
+      for (const sample of appointments.filter(
+        (candidate) => candidate.daysAhead === daysAhead,
+      )) {
+        const startsAt = sample.startsAt
+          ? getSeedInstant(daysAhead, sample.startsAt)
+          : undefined;
+        const endsAt =
+          startsAt &&
+          new Date(
+            startsAt.getTime() +
+              (sample.minutes ?? DEFAULT_SAMPLE_APPOINTMENT_MINUTES) * 60_000,
+          );
+        if (startsAt && endsAt) {
+          // A visit booked by hand keeps its slot.
+          const takenSlot = await prisma.appointment.findFirst({
+            where: {
+              tenantId,
+              ...SLOT_HOLDING_APPOINTMENT_FILTER,
+              practitionerMembershipId: practitioner.id,
+              startsAt: { lt: endsAt },
+              endsAt: { gt: startsAt },
+            },
+            select: { id: true },
+          });
+          if (takenSlot) continue;
+        }
+        const patient = await prisma.patient.findFirstOrThrow({
+          where: { tenantId, email: sample.patientEmail },
+          select: { id: true, archivedAt: true },
+        });
+        if (patient.archivedAt) continue;
+        const service =
+          sample.serviceName &&
+          (await prisma.service.findFirst({
+            where: { tenantId, name: sample.serviceName, isActive: true },
+            select: { id: true },
+          }));
+        const appointment = await booking.bookAppointment({
+          kind: startsAt ? 'scheduled' : 'walk_in',
+          branchId: branch.id,
+          patientId: patient.id,
+          practitionerMembershipId: practitioner.id,
+          serviceId: service ? service.id : undefined,
+          startsAt: startsAt?.toISOString(),
+          endsAt: endsAt?.toISOString(),
+          reason: sample.reason,
+        });
+        const dto = { version: appointment.version };
+        if (sample.outcome === 'checked_in') {
+          await transitions.checkInAppointment({
+            appointmentId: appointment.id,
+            dto,
+          });
+        } else if (sample.outcome === 'cancelled') {
+          await transitions.cancelAppointment({
+            appointmentId: appointment.id,
+            dto: { ...dto, reason: 'The patient called to cancel' },
+          });
+        }
+      }
+    }
   });
 }
 

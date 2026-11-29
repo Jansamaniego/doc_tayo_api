@@ -13,6 +13,10 @@ export class TestClock extends Clock {
     return new Date(this.current);
   }
 
+  setTime(instant: string | Date): void {
+    this.current = new Date(instant);
+  }
+
   advance(ms: number): void {
     this.current = new Date(this.current.getTime() + ms);
   }

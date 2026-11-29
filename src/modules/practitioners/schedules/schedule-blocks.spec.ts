@@ -3,6 +3,7 @@ import {
   formatClockTime,
   getScheduleIntervals,
   parseClockTime,
+  subtractIntervals,
 } from './schedule-blocks.js';
 
 const block = (weekday: number, from: string, to: string) => ({
@@ -160,5 +161,54 @@ describe('getScheduleIntervals: a date in the branch zone', () => {
     expect(() =>
       getScheduleIntervals({ date: '2026-02-30', timeZone: 'UTC', blocks: [] }),
     ).toThrow();
+  });
+});
+
+describe('subtractIntervals: booked time leaves the working hours', () => {
+  const at = (clockTime: string) => new Date(`2026-12-07T${clockTime}:00Z`);
+  const span = (from: string, to: string) => ({
+    startsAt: at(from),
+    endsAt: at(to),
+  });
+  const hours = [span('09:00', '12:00'), span('13:00', '17:00')];
+  const free = (...busy: [string, string][]) =>
+    subtractIntervals({
+      intervals: hours,
+      busyIntervals: busy.map(([from, to]) => span(from, to)),
+    });
+
+  it('changes nothing when nothing is booked, or only outside the hours', () => {
+    expect(free()).toEqual(hours);
+    expect(free(['07:00', '09:00'], ['12:00', '13:00'])).toEqual(hours);
+  });
+
+  it('splits an interval around a booking inside it', () => {
+    expect(free(['10:00', '10:30'])).toEqual([
+      span('09:00', '10:00'),
+      span('10:30', '12:00'),
+      span('13:00', '17:00'),
+    ]);
+  });
+
+  it('trims a booking that runs across the start or the end', () => {
+    expect(free(['08:30', '09:30'], ['16:30', '18:00'])).toEqual([
+      span('09:30', '12:00'),
+      span('13:00', '16:30'),
+    ]);
+  });
+
+  it('removes an interval that is wholly booked, and handles a booking across both', () => {
+    expect(free(['09:00', '12:00'])).toEqual([span('13:00', '17:00')]);
+    expect(free(['11:00', '14:00'])).toEqual([
+      span('09:00', '11:00'),
+      span('14:00', '17:00'),
+    ]);
+  });
+
+  it('leaves no empty gap between back-to-back or unordered bookings', () => {
+    expect(free(['10:00', '10:30'], ['09:00', '10:00'])).toEqual([
+      span('10:30', '12:00'),
+      span('13:00', '17:00'),
+    ]);
   });
 });

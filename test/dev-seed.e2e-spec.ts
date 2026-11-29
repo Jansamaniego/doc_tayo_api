@@ -3,6 +3,7 @@ import { ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { DEV_SEED, DEV_SEED_PATIENTS, seedDev } from '../src/dev/seed.js';
+import { getBranchDate } from '../src/common/time/branch-day.js';
 import { createTestApp } from './setup/create-test-app.js';
 import { createOwnerClient, resetTenancyData } from './support/db.js';
 import { permissionsOfRole } from './support/tenancy-fixtures.js';
@@ -461,6 +462,62 @@ describe('development seed (real PostgreSQL)', () => {
         .set('Authorization', `Bearer ${res.body.data.accessToken as string}`)
         .expect(200);
       expect(me.body.data.practitionerProfileId).toMatch(/^[0-9a-f-]{36}$/);
+    });
+  });
+
+  describe('sample appointments (sub-phase 5.3)', () => {
+    const appointmentsOf = (tenantId: string) =>
+      owner.appointment.findMany({
+        where: { tenantId },
+        orderBy: { startsAt: 'asc' },
+        include: { service: true, branch: true },
+      });
+    const manilaDate = (daysAhead = 0) =>
+      getBranchDate({
+        instant: new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000),
+        timeZone: 'Asia/Manila',
+      });
+
+    it('seeds today and tomorrow at Sunrise, and one appointment today at Lakeside', async () => {
+      const { tenantId } = await seedDev(app);
+      const sunrise = await appointmentsOf(tenantId);
+      const onDay = (date: string) =>
+        sunrise.filter(
+          (row) =>
+            getBranchDate({
+              instant: row.startsAt,
+              timeZone: 'Asia/Manila',
+            }) === date,
+        );
+      expect(
+        onDay(manilaDate())
+          .map((row) => `${row.kind} ${row.status}`)
+          .sort(),
+      ).toEqual([
+        'scheduled cancelled',
+        'scheduled checked_in',
+        'scheduled scheduled',
+        'scheduled scheduled',
+        'scheduled scheduled',
+        'walk_in checked_in',
+      ]);
+      expect(onDay(manilaDate(1))).toHaveLength(1);
+      expect(sunrise.every((row) => row.branch.name === 'Main')).toBe(true);
+      expect(sunrise.some((row) => row.service?.name === 'Follow-up')).toBe(
+        true,
+      );
+      expect(
+        await owner.appointment.count({
+          where: { tenantId: { not: tenantId } },
+        }),
+      ).toBe(1);
+    });
+
+    it('running again the same day creates nothing new', async () => {
+      await seedDev(app);
+      const first = await owner.appointment.count();
+      await seedDev(app);
+      expect(await owner.appointment.count()).toBe(first);
     });
   });
 });

@@ -481,6 +481,82 @@ describe('practitioners and directory (real PostgreSQL)', () => {
   });
 
   describe('availability (informational, D5)', () => {
+    it('subtracts the appointments that hold a slot, at any branch (plans/04-appointments §5.4)', async () => {
+      const profile = await createProfile();
+      const colleague = await createProfile(a, 'm@example.com');
+      await setSchedule(asOwnerA(), profile.id, [mondayMorning()]).expect(200);
+      const annex = await owner.branch.create({
+        data: { tenantId: a.tenantId, name: 'Annex' },
+      });
+      const patient = await owner.patient.create({
+        data: {
+          tenantId: a.tenantId,
+          patientNumber: 'P-000001',
+          firstName: 'A',
+          lastName: 'B',
+          createdByMembershipId: member(a, 'a-owner@example.com').membershipId,
+          updatedByMembershipId: member(a, 'a-owner@example.com').membershipId,
+        },
+      });
+      // Times are Manila wall clock on the Monday.
+      const book = (
+        from: string,
+        to: string,
+        extra: {
+          email?: string;
+          branchId?: string;
+          kind?: 'scheduled' | 'walk_in';
+          status?: 'checked_in' | 'cancelled' | 'no_show' | 'completed';
+        } = {},
+      ) => {
+        const membershipId = member(
+          a,
+          extra.email ?? 'a-doctor@example.com',
+        ).membershipId;
+        const status = extra.status;
+        return owner.appointment.create({
+          data: {
+            tenantId: a.tenantId,
+            branchId: extra.branchId ?? a.branchId,
+            patientId: patient.id,
+            practitionerMembershipId: membershipId,
+            kind: extra.kind ?? 'scheduled',
+            status: status ?? 'scheduled',
+            startsAt: new Date(`${MONDAY}T${from}:00+08:00`),
+            endsAt: new Date(`${MONDAY}T${to}:00+08:00`),
+            ...(status === 'checked_in' && { checkedInAt: new Date() }),
+            ...(status === 'cancelled' && {
+              cancelledAt: new Date(),
+              cancelReason: 'x',
+            }),
+            createdByMembershipId: membershipId,
+            updatedByMembershipId: membershipId,
+          },
+        });
+      };
+      await book('09:30', '10:00');
+      await book('10:00', '10:30', { status: 'checked_in' });
+      await book('11:00', '11:15', { branchId: annex.id });
+      // None of these takes free time away.
+      await book('09:00', '09:15', { status: 'cancelled' });
+      await book('09:00', '09:15', { status: 'no_show' });
+      await book('09:00', '09:15', { status: 'completed' });
+      await book('09:00', '09:15', { kind: 'walk_in', status: 'checked_in' });
+      await book('09:00', '09:15', { email: 'm@example.com' });
+      expect(colleague.id).toBeDefined();
+
+      const res = await availability(asRecepA(), profile.id, a.branchId).expect(
+        200,
+      );
+      const at = (clockTime: string) =>
+        new Date(`${MONDAY}T${clockTime}:00+08:00`).toISOString();
+      expect(res.body.data.intervals).toEqual([
+        { startsAt: at('09:00'), endsAt: at('09:30') },
+        { startsAt: at('10:30'), endsAt: at('11:00') },
+        { startsAt: at('11:15'), endsAt: at('12:00') },
+      ]);
+    });
+
     it('is the schedule of that date at that branch, as instants in the branch zone', async () => {
       const profile = await createProfile();
       await setSchedule(asOwnerA(), profile.id, [mondayMorning()]).expect(200);
@@ -725,6 +801,43 @@ describe('practitioners and directory (real PostgreSQL)', () => {
         data: { status: 'suspended' },
       });
       expect(await practitionerIdFor(as(a, 'm@example.com'))).toBeNull();
+    });
+  });
+
+  describe('GET /me: membershipId', () => {
+    const membershipIdFor = async (token: string) =>
+      (await get(token, '/me').expect(200)).body.data.membershipId;
+
+    it('is your own membership in the active clinic, with or without a profile', async () => {
+      expect(await membershipIdFor(as(a, 'm@example.com'))).toBe(
+        member(a, 'm@example.com').membershipId,
+      );
+      expect(await membershipIdFor(as(b, 'm@example.com'))).toBe(
+        member(b, 'm@example.com').membershipId,
+      );
+      expect(await membershipIdFor(asRecepA())).toBe(
+        member(a, 'a-recep@example.com').membershipId,
+      );
+    });
+
+    it('matches the membershipId the doctor is booked under', async () => {
+      const profile = await createProfile(a, 'm@example.com');
+      const profileResponse = await get(
+        asOwnerA(),
+        `/practitioners/${profile.id}`,
+      ).expect(200);
+      expect(await membershipIdFor(as(a, 'm@example.com'))).toBe(
+        profileResponse.body.data.membershipId,
+      );
+    });
+
+    it('is null without an active clinic or with a membership that is not active', async () => {
+      expect(await membershipIdFor(bearer(sharedUserId, null))).toBeNull();
+      await owner.tenantMembership.update({
+        where: { id: member(a, 'm@example.com').membershipId },
+        data: { status: 'suspended' },
+      });
+      expect(await membershipIdFor(as(a, 'm@example.com'))).toBeNull();
     });
   });
 

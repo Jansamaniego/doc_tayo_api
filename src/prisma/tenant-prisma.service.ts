@@ -162,6 +162,7 @@ export interface TenantModels {
   readonly practitionerProfile: TenantClient['practitionerProfile'];
   readonly practitionerSchedule: TenantClient['practitionerSchedule'];
   readonly service: TenantClient['service'];
+  readonly appointment: TenantClient['appointment'];
   readonly auditLog: TenantClient['auditLog'];
 }
 
@@ -192,6 +193,7 @@ const pickModels = (client: TenantClient): TenantModels => ({
   practitionerProfile: client.practitionerProfile,
   practitionerSchedule: client.practitionerSchedule,
   service: client.service,
+  appointment: client.appointment,
   auditLog: client.auditLog,
 });
 
@@ -208,6 +210,7 @@ export class TenantPrismaService implements TenantModels {
   readonly practitionerProfile: TenantClient['practitionerProfile'];
   readonly practitionerSchedule: TenantClient['practitionerSchedule'];
   readonly service: TenantClient['service'];
+  readonly appointment: TenantClient['appointment'];
   readonly auditLog: TenantClient['auditLog'];
 
   private readonly client: TenantClient;
@@ -226,6 +229,7 @@ export class TenantPrismaService implements TenantModels {
     this.practitionerProfile = models.practitionerProfile;
     this.practitionerSchedule = models.practitionerSchedule;
     this.service = models.service;
+    this.appointment = models.appointment;
     this.auditLog = models.auditLog;
   }
 

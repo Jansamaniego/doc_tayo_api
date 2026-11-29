@@ -87,6 +87,14 @@ export class MeProfileData {
     format: 'uuid',
     nullable: true,
     description:
+      'Your own membership in the active clinic (pass it as `practitionerMembershipId` for "my appointments"); null without an active clinic or when the membership is not active.',
+  })
+  membershipId!: string | null;
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
       'Your own practitioner profile in the active clinic ("my schedule"); null without an active clinic or an active profile.',
   })
   practitionerProfileId!: string | null;

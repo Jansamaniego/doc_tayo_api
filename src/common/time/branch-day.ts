@@ -20,6 +20,23 @@ function rejectDate(code: FieldErrorCode): never {
   });
 }
 
+/** The calendar date (`YYYY-MM-DD`) an instant falls on in a time zone. */
+export function getBranchDate({
+  instant,
+  timeZone,
+}: {
+  instant: Date;
+  timeZone: string;
+}): string {
+  if (!isValidTimeZone(timeZone)) {
+    throw new RangeError('The time zone is not a valid IANA zone name.');
+  }
+  const local = new TZDate(instant.getTime(), timeZone);
+  const month = String(local.getMonth() + 1).padStart(2, '0');
+  const day = String(local.getDate()).padStart(2, '0');
+  return `${local.getFullYear()}-${month}-${day}`;
+}
+
 /**
  * "Today" and "this day" mean the branch's own calendar day, not UTC's. The
  * interval runs from local midnight to the next local midnight, so a day is 23

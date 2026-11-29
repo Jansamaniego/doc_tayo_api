@@ -1,7 +1,7 @@
 # Plan 04 — Core Clinic Management APIs (Master Plan Phase 5)
 
 > **Parent:** [`../plan.md`](../plan.md) (source of truth). This plan implements **Phase 5 — Core Clinic Management APIs** only.
-> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**; 5.3–5.5 are not started and everything below that describes them is still a plan. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
+> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**, as is **5.3 (appointments, §6.4; M5; [`04-appointments.md`](04-appointments.md))**; 5.4–5.5 are not started and everything below that describes them is still a plan. A further sub-phase **5.4a (patient clinical summary: allergies, conditions, medications, history)** is **proposed and awaiting approval** in [`04-clinical-history.md`](04-clinical-history.md); until it is approved, the body below does not include it. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
 > **Builds on:** [`01-multitenancy.md`](01-multitenancy.md), [`02-authentication.md`](02-authentication.md) and [`03-user-management-and-authorization.md`](03-user-management-and-authorization.md) (all implemented).
 
 Statements marked **(verified)** were checked against the repository or the development database on 2026-11-24. Everything else is a design decision, or an assumption the M1 spike must confirm (§16).
@@ -88,7 +88,8 @@ Each sub-phase ends with its tests green, its endpoints in `docs/openapi.json`, 
 | 5.0 Foundations **(done)** | M1–M2 | Spike, extensions, catalog and role grants, the Phase 5.0 error codes, version helper, branch-day helper, idempotency, D-1 header, D-30 path parameters | — (improves every existing screen) |
 | 5.1 Patients **(done)** | M3 | Patients, numbers, search, duplicates | 6 Patients |
 | 5.2 Practitioners, directory, services **(done)** | M4 | Profiles, schedules, availability, directory, services, `GET /me` practitioner id | 7 Appointments (pickers) |
-| 5.3 Appointments | M5 | Booking, transitions, exclusion constraint, day and range queries | 7 Appointments |
+| 5.3 Appointments **(done)** | M5 | Booking, transitions, exclusion constraint, day and range queries | 7 Appointments |
+| 5.4a Clinical summary (**proposed**, [`04-clinical-history.md`](04-clinical-history.md)) | M5a | Allergies, problem list, medications, past/family/social history, one logged summary read; moves `patients.allergies` out of the patient API | 8 Consultations |
 | 5.4 Encounters | M6 | Start, intake, vitals, notes, diagnoses, sign, amend, void, read logging, immutability trigger | 8 Consultations |
 | 5.5 Prescriptions and ICD-10 | M7 | Prescriptions with prescriber snapshot; ICD-10 lookup (D8) | 8 Consultations |
 | 5.6 Completion | M8–M9 | Dev seed, authorization matrix, isolation matrix, docs, plan sync | — |
@@ -108,7 +109,7 @@ One Prisma schema file per domain (master plan §6.1): `patients.prisma`, `pract
 | `practitioner_profiles` | `membership_id`, `display_name` (as printed, e.g. "Dra. Ana Cruz, MD"), `specialization?`, `prc_license_number?`, `ptr_number?`, `is_active` | `UNIQUE(tenant_id, membership_id)`; composite FK to `tenant_memberships`. |
 | `practitioner_schedules` | `practitioner_profile_id`, `branch_id`, `weekday` (1–7, ISO), `start_minute`, `end_minute` | Minutes of the day (0–1440), check `start_minute < end_minute`; composite FKs to the profile and the branch. Wall clock of the branch's zone. Overlapping blocks for the same practitioner and weekday are refused by the service and by an exclusion constraint. |
 | `services` | `name`, `description?`, `default_duration_minutes` (5–480), `price numeric(12,2)?`, `currency` (`PHP`), `is_active` | Unique `(tenant_id, lower(name))`. Deactivate, never delete (master plan §6.5). Every clinic has a default "General consultation". |
-| `appointments` | `branch_id`, `patient_id`, `practitioner_membership_id`, `service_id?`, `kind` (`scheduled` \| `walk_in`), `starts_at`, `ends_at`, `status` (`scheduled` \| `checked_in` \| `completed` \| `cancelled` \| `no_show`), `reason?` (short, non-clinical), `cancel_reason?`, `checked_in_at?`, `version`, `created_by_membership_id`, `updated_by_membership_id` | Check `starts_at < ends_at`; composite FKs to branch, patient, membership, service; **exclusion constraint** (§7.4); index `(tenant_id, branch_id, starts_at)` and `(tenant_id, practitioner_membership_id, starts_at)`. |
+| `appointments` | `branch_id`, `patient_id`, `practitioner_membership_id`, `service_id?`, `kind` (`scheduled` \| `walk_in`), `starts_at`, `ends_at`, `status` (`scheduled` \| `checked_in` \| `completed` \| `cancelled` \| `no_show`), `reason?` (short, non-clinical), `cancelled_at?`, `cancel_reason?`, `checked_in_at?`, `version`, `created_by_membership_id`, `updated_by_membership_id` | Checks (times at most 8 hours apart, cancellation and check-in fields, walk-in never `scheduled`); no `DELETE` for the runtime role; composite FKs to branch, patient, membership, service; **exclusion constraint** (§7.4); indexes `(tenant_id, branch_id, starts_at)`, `(tenant_id, practitioner_membership_id, starts_at)` and `(tenant_id, patient_id, starts_at)`. |
 | `encounters` | `patient_id`, `branch_id`, `practitioner_membership_id`, `appointment_id?`, `status` (`draft` \| `finalized` \| `voided`), `chief_complaint?`, `subjective?`, `objective?`, `assessment?`, `plan?` (each text, at most 20 000 characters), `started_at`, `finalized_at?`, `finalized_by_membership_id?`, `void_reason?`, `version`, `created_by_membership_id`, `updated_by_membership_id` | `UNIQUE(tenant_id, appointment_id)` (one encounter per appointment); composite FKs; index `(tenant_id, patient_id, started_at DESC)`. |
 | `vital_signs` | `encounter_id`, `measured_at`, `systolic_mmhg?`, `diastolic_mmhg?`, `heart_rate_bpm?`, `respiratory_rate?`, `temperature_c numeric(4,1)?`, `oxygen_saturation_pct?`, `weight_kg numeric(5,2)?`, `height_cm numeric(5,1)?`, `recorded_by_membership_id` | Check constraints for plausible ranges (§7.6); at least one measurement present. |
 | `diagnoses` | `encounter_id`, `icd10_code?`, `description`, `is_primary` | At most one primary per encounter (partial unique index); ICD-10 format check. |
@@ -188,8 +189,8 @@ Search terms are personal data: `q` is never logged (query strings are already o
 | `POST /practitioners` | `practitioners.manage` | `{ membershipId, displayName, specialization?, prcLicenseNumber?, ptrNumber? }`; the membership must be active. |
 | `PATCH /practitioners/:profileId` | `practitioners.manage` | Including `isActive`. |
 | `PUT /practitioners/:profileId/schedule` | `practitioners.manage` | Replaces the whole weekly schedule (`{ blocks: [{ branchId, weekday, startsAt, endsAt }] }`): simpler and safer than per-block edits for a small list. |
-| `GET /practitioners/:profileId/availability?branchId=&date=` | `directory.read` | Free intervals on that date (branch zone): schedule, **minus non-cancelled scheduled appointments from 5.3** (until then the schedule alone). Informational only (D5). |
-| `GET /me` gains `practitionerProfileId` | signed in | `null` without an active clinic or a profile (frontend D-9, first half). |
+| `GET /practitioners/:profileId/availability?branchId=&date=` | `directory.read` | Free intervals on that date (branch zone): schedule, **minus the practitioner's booked slots at any branch** (scheduled kind, `scheduled` or `checked_in`; since 5.3). Informational only (D5). |
+| `GET /me` gains `practitionerProfileId` and `membershipId` | signed in | `null` without an active clinic or a profile (frontend D-9, first half). `membershipId` (the caller's own active membership, frontend D-35) was added with appointments in 5.3. |
 
 ### 6.3 Services (`modules/service-catalog`, routes `/services`) — sub-phase 5.2 (**built**)
 
@@ -202,7 +203,9 @@ Detailed in the child plan [`04-services-catalog.md`](04-services-catalog.md) (b
 | `POST /services` | `services.manage` | `price` is a decimal string (`"500.00"`) or `null`; currency `PHP` (D11). |
 | `PATCH /services/:serviceId` | `services.manage` | Including `isActive`. |
 
-### 6.4 Appointments (`modules/appointments`) — sub-phase 5.3
+### 6.4 Appointments (`modules/appointments`) — sub-phase 5.3 (**built**)
+
+Detailed in the child plan [`04-appointments.md`](04-appointments.md) (built; decisions A1–A12 approved 2026-11-27). Beyond the table below: walk-ins are created checked in with an estimated end, every transition takes `version`, `from`/`to` are inclusive, check-in is only on the appointment's own day, and availability subtracts booked slots at every branch.
 
 | Method and path | Permission | Notes |
 |---|---|---|
@@ -212,9 +215,9 @@ Detailed in the child plan [`04-services-catalog.md`](04-services-catalog.md) (b
 | `GET /appointments/:appointmentId` | `appointments.read` | |
 | `POST /appointments` (idem) | `appointments.manage` | `{ kind, branchId, patientId, practitionerMembershipId, serviceId?, startsAt, endsAt, reason? }`; a walk-in sends no times (it starts now, checked in). |
 | `PATCH /appointments/:appointmentId` | `appointments.manage` | Reschedule (times, practitioner, service, reason) while `scheduled`; `version`. |
-| `POST /appointments/:appointmentId/check-in` | `appointments.manage` | `scheduled` → `checked_in`. |
+| `POST /appointments/:appointmentId/check-in` | `appointments.manage` | `scheduled` → `checked_in`; `version`; only on the appointment's day. |
 | `POST /appointments/:appointmentId/cancel` | `appointments.manage` | `{ reason, version }`; from `scheduled` or `checked_in`. |
-| `POST /appointments/:appointmentId/no-show` | `appointments.manage` | From `scheduled`, only after `startsAt`. |
+| `POST /appointments/:appointmentId/no-show` | `appointments.manage` | `version`; from `scheduled`, only once `startsAt` has passed. |
 | (automatic) | — | Signing the encounter linked to an appointment sets it to `completed` in the same transaction. |
 
 ### 6.5 Encounters (`modules/encounters`) — sub-phase 5.4
@@ -231,6 +234,8 @@ Detailed in the child plan [`04-services-catalog.md`](04-services-catalog.md) (b
 | `POST /encounters/:encounterId/sign` | `encounters.sign` | The encounter's own practitioner only; `version`. Copies the prescriber snapshot, sets the appointment `completed`. Irreversible. |
 | `POST /encounters/:encounterId/amendments` | `encounters.sign` | `{ text, reason }`; only when `finalized`. |
 | `POST /encounters/:encounterId/void` | `encounters.sign` | `{ reason, version }`; only while `draft` (started by mistake). |
+
+The proposed [`04-clinical-history.md`](04-clinical-history.md) §9 would change the history response (chief complaint and all diagnoses) if approved.
 
 ### 6.6 Prescriptions (`modules/encounters/prescriptions`) — sub-phase 5.5
 
@@ -295,7 +300,7 @@ ALTER TABLE appointments ADD CONSTRAINT appointments_no_overlap
 ```
 
 - Back-to-back appointments are allowed (half-open ranges). Walk-ins are not in the constraint (D4): they wait in arrival order and do not take a slot.
-- A violation (SQLSTATE `23P01`) becomes `409 APPOINTMENT_OVERLAP`. Its exact shape through Prisma 7 and the pg adapter is unknown (spike S2; Phase 4 found that serialization failures arrive in two shapes).
+- A violation (SQLSTATE `23P01`) becomes `409 APPOINTMENT_OVERLAP` (**built in 5.3**; its shape through Prisma 7 and the pg adapter: spike S2, §16). A slot write that deadlocks with a conflicting one (`40P01`) is run again.
 - Cancelling or marking no-show frees the slot at once.
 - Patients may hold two overlapping appointments with different practitioners (rare and legitimate).
 
@@ -391,7 +396,7 @@ Same transaction as the write (`AuditService`, field names only, never values):
 | `IDEMPOTENCY_KEY_INVALID` | 400 | The key is not 1–255 printable ASCII characters. **Added in 5.0** |
 | `TENANT_MISMATCH` | 409 | `X-Expected-Tenant-Id` differs from the active clinic (D7). **Added in 5.0** |
 
-Wrong-state transitions keep the existing `409 CONFLICT`, as in Phase 4. Each code goes into `src/common/errors/error-codes.ts` and `docs/error-codes.md` (the sync test covers them) and into the OpenAPI error enum **in the sub-phase that produces it**, as the master plan §6 rule says (a code with no producer would be dead surface). 5.0 added the five marked above; the rest arrive with 5.1–5.4.
+Wrong-state transitions keep the existing `409 CONFLICT`, as in Phase 4. Each code goes into `src/common/errors/error-codes.ts` and `docs/error-codes.md` (the sync test covers them) and into the OpenAPI error enum **in the sub-phase that produces it**, as the master plan §6 rule says (a code with no producer would be dead surface). 5.0 added the five marked above and 5.3 added `APPOINTMENT_OVERLAP`, `PATIENT_ARCHIVED` and `NOT_A_PRACTITIONER`; the rest arrive with 5.4.
 
 ---
 
@@ -409,9 +414,9 @@ src/modules/
   practitioners/     practitioners.module.ts, practitioners.controller.ts, directory.controller.ts, dto/,
                      profiles/, schedules/ (incl. availability), directory/
   service-catalog/   service-catalog.module.ts, services.controller.ts, services.service.ts, dto/
-  appointments/      appointments.module.ts, appointments.controller.ts, dto/,
-                     booking/, transitions/, queries/ (day and range in the branch zone),
-                     appointment.policy.ts (+ spec), overlap-error.ts
+  appointments/      (built in 5.3) appointments.module.ts, two controllers, dto/,
+                     booking/ (incl. overlap mapping and rules), lifecycle/ (transitions, appointment.policy.ts),
+                     queries/ (day and range in the branch zone)
   encounters/        encounters.module.ts, encounters.controller.ts, dto/,
                      drafting/, vital-signs/, diagnoses/, prescriptions/, signing/ (sign, amend, void),
                      history/ (reads + read logging), encounter.policy.ts (+ spec)
@@ -424,7 +429,7 @@ src/common/
   time/              (built in 5.0) branch-day.ts (date + zone -> UTC interval) (+ spec)
 src/modules/tenancy/ (built in 5.0) the expected-clinic check lives in tenant.guard.ts
 ```
-Not built yet: the Postgres error-code helper (`getPostgresErrorCode`, spike S2) arrives with the first sub-phase that maps a database error (5.3, appointment overlaps; schedules did not need it, §19).
+The Postgres error-code helper (`getPostgresErrorCode`, spike S2, `src/common/errors/postgres-error.ts`) was built in 5.3 for appointment overlaps.
 
 Specs sit next to the code; e2e suites in `test/` (§12).
 
@@ -462,10 +467,10 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 - Profile for an active member; refused for a removed one, for a Clinic B membership (`404`) and twice for the same member (`409`).
 - Schedule replace: overlapping blocks refused, a Clinic B branch refused, times outside 00:00–24:00 refused; availability subtracts appointments and respects the branch zone.
 - Directory: no emails, removed and suspended members absent, every role may read it.
-- `GET /me` has `practitionerProfileId` in the right clinic and `null` in another.
+- `GET /me` has `practitionerProfileId` in the right clinic and `null` in another; `membershipId` is the membership of the active clinic and `null` without one or when suspended.
 - Services: unique names, price as a decimal string (`"500.00"`, not `500`), negative price refused, deactivate.
 
-### 12.5 Appointments (`test/appointments.e2e-spec.ts`)
+### 12.5 Appointments (`test/appointments.e2e-spec.ts`; **5.3, done**, [`04-appointments.md`](04-appointments.md) §11)
 - Book, reschedule, check in, cancel, no-show (only after `startsAt`, with `TestClock`), wrong transitions `409 CONFLICT`.
 - **Double booking:** an overlapping booking → `409 APPOINTMENT_OVERLAP`; back-to-back allowed; another practitioner allowed; a cancelled slot can be booked again; **10 parallel bookings of one slot → exactly one succeeds**, the others get `APPOINTMENT_OVERLAP`, never `500`.
 - Walk-ins do not conflict with scheduled appointments.
@@ -519,7 +524,7 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 | M2 | **5.0 Foundations:** extensions migration, permission keys and grants, error codes, `update-with-version`, `branch-day`, idempotency (D6), `X-Expected-Tenant-Id` (D7), path parameters in the contract (D-30) | **Done (2026-11-24).** §12.1 (permissions and extensions part), §12.2 (`branch-day`, `update-with-version`), §12.7, §12.12 green; as built: §19 |
 | M3 | **5.1 Patients** | **Done (2026-11-25).** §12.3 green; patients part of `docs/clinical-integration.md` written; as built: §19 |
 | M4 | **5.2 Practitioners, directory, services** | §12.4 green; guide updated. **Done:** practitioners and directory 2026-11-25, services 2026-11-26 ([`04-services-catalog.md`](04-services-catalog.md)) |
-| M5 | **5.3 Appointments** | §12.5 green; guide updated |
+| M5 | **5.3 Appointments** | **Done (2026-11-27).** §12.5 green; guide updated ([`04-appointments.md`](04-appointments.md) §15) |
 | M6 | **5.4 Encounters** (without prescriptions) | §12.6 except prescriptions green; immutability part of §12.1 green |
 | M7 | **5.5 Prescriptions and ICD-10** (ICD-10 only with D8) | §12.6 prescriptions green |
 | M8 | Completion: the dev seed, authorization matrix and isolation matrix were extended sub-phase by sub-phase (§3.3); here they are reviewed as a whole, the seed is re-run twice, and log hygiene is added | §12.8–§12.11 green; `npm run db:seed:dev` twice creates nothing new |
@@ -540,7 +545,7 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 ## 15. Documentation
 
 - **New:** `docs/clinical-integration.md`, the frontend guide for patients, appointments and consultations (like `staff-management-integration.md`), written sub-phase by sub-phase.
-- **Updated:** `docs/authorization.md` (twenty keys and the clinical-role split **done in 5.0**; the two new policies with 5.3/5.4), `docs/error-codes.md` (5.0 codes done; each sub-phase adds its own), `docs/database.md` (extensions, the `immutable_unaccent` function, `idempotency_keys` and the search-index finding **done in 5.0**; exclusion constraint, triggers and the counter table with their sub-phases), `docs/security-privacy.md` (idempotency records and the header **done in 5.0**; medical-record read logging, no-store with 5.4), `docs/api-conventions.md` (path parameters, `X-Expected-Tenant-Id`, `Idempotency-Key`, `version` **done in 5.0**; money as decimal strings **done in 5.2**), `docs/frontend-integration.md` (status table **updated in 5.0**; links and seeded data per sub-phase), `docs/openapi.json` (**regenerated in 5.0**), `README.md` (seed contents, per sub-phase).
+- **Updated:** `docs/authorization.md` (twenty keys and the clinical-role split **done in 5.0**; `appointment.policy.ts` **done in 5.3**, `encounter.policy.ts` with 5.4), `docs/error-codes.md` (5.0 codes done; each sub-phase adds its own), `docs/database.md` (extensions, the `immutable_unaccent` function, `idempotency_keys` and the search-index finding **done in 5.0**; exclusion constraint, triggers and the counter table with their sub-phases), `docs/security-privacy.md` (idempotency records and the header **done in 5.0**; medical-record read logging, no-store with 5.4), `docs/api-conventions.md` (path parameters, `X-Expected-Tenant-Id`, `Idempotency-Key`, `version` **done in 5.0**; money as decimal strings **done in 5.2**), `docs/frontend-integration.md` (status table **updated in 5.0**; links and seeded data per sub-phase), `docs/openapi.json` (**regenerated in 5.0**), `README.md` (seed contents, per sub-phase).
 - **ADRs:** ADR-0016 idempotency keys (**written in 5.0**), ADR-0015 immutable clinical records (service rule + trigger; with 5.4), ADR-0017 medical-record access logging (with 5.4). The numbers are reserved in that order.
 - `plan.md`: §0, §3.2 "as built" list, §6.2–§6.3, §7.7 endpoint list, §10 Phase 5, §15 (Q8, Q9 answers).
 
@@ -659,7 +664,7 @@ Run on 2026-11-24 in scratch databases and scratch scripts (nothing committed, s
 3. **Concurrent replacements are serialised by locking the profile row** (it is updated first in the transaction), not by serializable retries or by mapping the constraint error. The exclusion constraint is the backstop.
 4. **The directory also returns `practitioner.isActive`**: without it an administrator could not find a deactivated profile to reactivate it. `practitionersOnly` and `branchId` list active profiles only.
 5. **`branchId` on the directory means "practitioners scheduled at this branch"**: staff have no branch assignment (D14).
-6. **Availability is the schedule alone** until appointments exist (5.3); back-to-back blocks are merged; hours skipped by daylight saving disappear.
+6. **Availability was the schedule alone** until appointments arrived (5.3 now subtracts booked slots); back-to-back blocks are merged; hours skipped by daylight saving disappear.
 7. **There is no `GET /practitioners` list**: the directory covers it (§5 mentions a "practitioner list" for `directory.read`).
 8. **Isolation checks live in `practitioners.e2e-spec.ts`** (as for patients).
 9. **D5 and D15 applied** as recommended: schedules are informational, and a practitioner is always a member.
@@ -669,4 +674,8 @@ Run on 2026-11-24 in scratch databases and scratch scripts (nothing committed, s
 ### Sub-phase 5.2, second half — services catalog (§6.3), 2026-11-26
 
 Built and verified; M4 is done. Details, deviations and what was not verified: [`04-services-catalog.md`](04-services-catalog.md) §13. Beyond §6.3 as first written: every clinic has a default service, names are unique ignoring case, and the list is paginated.
+
+### Sub-phase 5.3 — appointments (M5), 2026-11-27
+
+Built and verified. Details, deviations and what was not verified: [`04-appointments.md`](04-appointments.md) §15.
 

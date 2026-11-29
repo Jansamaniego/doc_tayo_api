@@ -52,6 +52,37 @@ export function findScheduleBlockProblem(
 }
 
 /**
+ * The parts of `intervals` (in time order) that no busy interval covers.
+ * Intervals are half-open, so back-to-back leaves no gap and takes nothing away.
+ */
+export function subtractIntervals({
+  intervals,
+  busyIntervals,
+}: {
+  intervals: TimeInterval[];
+  busyIntervals: TimeInterval[];
+}): TimeInterval[] {
+  const busyInOrder = [...busyIntervals].sort(
+    (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+  );
+  return intervals.flatMap((interval) => {
+    const freeParts: TimeInterval[] = [];
+    let freeFrom = interval.startsAt;
+    for (const busy of busyInOrder) {
+      if (busy.endsAt <= freeFrom || busy.startsAt >= interval.endsAt) continue;
+      if (busy.startsAt > freeFrom) {
+        freeParts.push({ startsAt: freeFrom, endsAt: busy.startsAt });
+      }
+      freeFrom = busy.endsAt;
+    }
+    if (freeFrom < interval.endsAt) {
+      freeParts.push({ startsAt: freeFrom, endsAt: interval.endsAt });
+    }
+    return freeParts;
+  });
+}
+
+/**
  * The scheduled hours of one calendar date in a branch's time zone, as UTC
  * instants in time order, back-to-back blocks merged. Wall-clock hours are kept
  * across daylight-saving changes; hours that do not exist that day disappear.

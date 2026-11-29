@@ -18,6 +18,7 @@ export const TENANT_OWNED_MODELS = [
   'PractitionerProfile',
   'PractitionerSchedule',
   'Service',
+  'Appointment',
 ] as const;
 
 /**

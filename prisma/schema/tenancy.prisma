@@ -43,6 +43,7 @@ model Tenant {
   practitionerProfiles  PractitionerProfile[]
   practitionerSchedules PractitionerSchedule[]
   services              Service[]
+  appointments          Appointment[]
 
   rolePermissions RolePermission[]
   membershipRoles MembershipRole[]
@@ -65,6 +66,7 @@ model Branch {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   practitionerSchedules PractitionerSchedule[]
+  appointments          Appointment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -93,6 +95,10 @@ model TenantMembership {
   patientsUpdated Patient[] @relation("PatientUpdatedBy")
 
   practitionerProfile PractitionerProfile?
+
+  appointmentsAsPractitioner Appointment[] @relation("AppointmentPractitioner")
+  appointmentsCreated        Appointment[] @relation("AppointmentCreatedBy")
+  appointmentsUpdated        Appointment[] @relation("AppointmentUpdatedBy")
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])

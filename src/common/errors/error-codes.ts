@@ -137,6 +137,21 @@ export const ERROR_CODES = {
     status: HttpStatus.BAD_REQUEST,
     message: 'The request key is not valid.',
   },
+  // --- Added in Phase 5.3 (appointments, plans/04-appointments.md §9) ---
+  APPOINTMENT_OVERLAP: {
+    status: HttpStatus.CONFLICT,
+    message:
+      'The doctor already has an appointment at that time. Please choose another time.',
+  },
+  PATIENT_ARCHIVED: {
+    status: HttpStatus.CONFLICT,
+    message:
+      'This patient record is archived. Restore it before booking a visit.',
+  },
+  NOT_A_PRACTITIONER: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message: 'This staff member cannot be booked for appointments.',
+  },
   // --- Reserved: cataloged now so the contract is stable; no producer yet ---
   CONFLICT: {
     status: HttpStatus.CONFLICT,

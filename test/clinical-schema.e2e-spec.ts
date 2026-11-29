@@ -643,4 +643,147 @@ describe('clinical schema foundations (real PostgreSQL)', () => {
       });
     });
   });
+
+  describe('appointments (sub-phase 5.3, plans/04-appointments.md §4)', () => {
+    async function clinicWithAppointmentParts(slug: string) {
+      const email = `${slug}@example.com`;
+      const clinic = await seedClinic(owner, slug, [
+        { email, roles: ['doctor'] },
+      ]);
+      const membershipId = clinic.members[email]!.membershipId;
+      const patient = await owner.patient.create({
+        data: {
+          tenantId: clinic.tenantId,
+          patientNumber: 'P-000001',
+          firstName: 'A',
+          lastName: 'B',
+          createdByMembershipId: membershipId,
+          updatedByMembershipId: membershipId,
+        },
+      });
+      const service = await owner.service.create({
+        data: {
+          tenantId: clinic.tenantId,
+          name: 'Consultation',
+          defaultDurationMinutes: 30,
+        },
+      });
+      return {
+        tenantId: clinic.tenantId,
+        branchId: clinic.branchId,
+        membershipId,
+        patientId: patient.id,
+        serviceId: service.id,
+      };
+    }
+    type Parts = Awaited<ReturnType<typeof clinicWithAppointmentParts>>;
+    interface Row extends Parts {
+      kind?: string;
+      status?: string;
+      from?: string;
+      to?: string;
+      reason?: string | null;
+      checkedInAt?: string | null;
+      cancelledAt?: string | null;
+      cancelReason?: string | null;
+      version?: number;
+    }
+    const insert = (client: PrismaClient, row: Row) =>
+      client.$executeRawUnsafe(
+        `INSERT INTO appointments (id, tenant_id, branch_id, patient_id, practitioner_membership_id, service_id,
+           kind, status, starts_at, ends_at, reason, checked_in_at, cancelled_at, cancel_reason, version,
+           created_by_membership_id, updated_by_membership_id)
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
+           $6::appointment_kind, $7::appointment_status, $8::timestamptz, $9::timestamptz, $10,
+           $11::timestamptz, $12::timestamptz, $13, $14, $4::uuid, $4::uuid)`,
+        row.tenantId,
+        row.branchId,
+        row.patientId,
+        row.membershipId,
+        row.serviceId,
+        row.kind ?? 'scheduled',
+        row.status ?? 'scheduled',
+        row.from ?? '2026-12-07T09:00:00Z',
+        row.to ?? '2026-12-07T09:30:00Z',
+        row.reason ?? null,
+        row.checkedInAt ?? null,
+        row.cancelledAt ?? null,
+        row.cancelReason ?? null,
+        row.version ?? 1,
+      );
+    const NOON = '2026-12-07T12:00:00Z';
+
+    it('composite foreign keys refuse another clinic’s branch, patient, practitioner or service', async () => {
+      const a = await clinicWithAppointmentParts('appt-a');
+      const b = await clinicWithAppointmentParts('appt-b');
+      for (const foreign of [
+        { branchId: b.branchId },
+        { patientId: b.patientId },
+        { membershipId: b.membershipId },
+        { serviceId: b.serviceId },
+      ]) {
+        await expect(insert(owner, { ...a, ...foreign })).rejects.toThrow(
+          /foreign key|23503/i,
+        );
+      }
+    });
+
+    it('checks refuse impossible rows', async () => {
+      const parts = await clinicWithAppointmentParts('appt');
+      for (const bad of [
+        { to: '2026-12-07T09:00:00Z' },
+        { to: '2026-12-07T17:01:00Z' },
+        { reason: '   ' },
+        { status: 'checked_in' },
+        { status: 'cancelled' },
+        { status: 'cancelled', cancelledAt: NOON },
+        { status: 'cancelled', cancelReason: 'x' },
+        { status: 'cancelled', cancelledAt: NOON, cancelReason: '  ' },
+        { cancelledAt: NOON, cancelReason: 'x' },
+        { kind: 'walk_in' },
+        { version: 0 },
+      ]) {
+        await expect(
+          insert(owner, { ...parts, ...bad }),
+          JSON.stringify(bad),
+        ).rejects.toThrow(/check|23514/i);
+      }
+      await insert(owner, { ...parts, to: '2026-12-07T17:00:00Z' });
+    });
+
+    it('the database refuses overlapping slots but allows back-to-back, walk-ins and freed slots', async () => {
+      const parts = await clinicWithAppointmentParts('appt');
+      await insert(app, parts);
+      await insert(app, {
+        ...parts,
+        from: '2026-12-07T09:30:00Z',
+        to: '2026-12-07T10:00:00Z',
+      });
+      await insert(app, {
+        ...parts,
+        kind: 'walk_in',
+        status: 'checked_in',
+        checkedInAt: NOON,
+      });
+      await insert(app, {
+        ...parts,
+        status: 'cancelled',
+        cancelledAt: NOON,
+        cancelReason: 'x',
+      });
+      await insert(app, { ...parts, status: 'no_show' });
+      await insert(app, { ...parts, status: 'completed' });
+      await expect(
+        insert(app, { ...parts, status: 'checked_in', checkedInAt: NOON }),
+      ).rejects.toThrow(/exclusion|23P01/i);
+    });
+
+    it('the runtime role never deletes an appointment (cancel instead)', async () => {
+      const parts = await clinicWithAppointmentParts('appt');
+      await insert(app, parts);
+      await expect(
+        app.$executeRawUnsafe(`DELETE FROM appointments`),
+      ).rejects.toThrow(/permission denied|42501/i);
+    });
+  });
 });

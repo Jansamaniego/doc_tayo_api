@@ -54,6 +54,14 @@ const EXPECTED: Record<string, string[]> = {
   'POST services': ['services.manage'],
   'GET services/:serviceId': ['services.read'],
   'PATCH services/:serviceId': ['services.manage'],
+  'GET appointments': ['appointments.read'],
+  'POST appointments': ['appointments.manage'],
+  'GET appointments/:appointmentId': ['appointments.read'],
+  'PATCH appointments/:appointmentId': ['appointments.manage'],
+  'POST appointments/:appointmentId/check-in': ['appointments.manage'],
+  'POST appointments/:appointmentId/cancel': ['appointments.manage'],
+  'POST appointments/:appointmentId/no-show': ['appointments.manage'],
+  'GET patients/:patientId/appointments': ['appointments.read'],
 };
 
 /**

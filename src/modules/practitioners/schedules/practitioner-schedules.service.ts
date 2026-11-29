@@ -2,8 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { DomainError } from '../../../common/errors/domain-error.js';
 import { FIELD_ERROR_CODES } from '../../../common/errors/error-codes.js';
 import { Clock } from '../../../common/security/clock.js';
+import { getBranchDayInterval } from '../../../common/time/branch-day.js';
 import { RequestContext } from '../../../context/request-context.js';
 import { TenantPrismaService } from '../../../prisma/tenant-prisma.service.js';
+import { SLOT_HOLDING_APPOINTMENT_FILTER } from '../../appointments/lifecycle/appointment.policy.js';
 import { AuditService } from '../../audit/audit.service.js';
 import type {
   AvailabilityQuery,
@@ -15,6 +17,8 @@ import {
   findScheduleBlockProblem,
   getScheduleIntervals,
   parseClockTime,
+  subtractIntervals,
+  type TimeInterval,
 } from './schedule-blocks.js';
 
 function rejectBlockField(index: number, field: string): never {
@@ -103,10 +107,11 @@ export class PractitionerSchedulesService {
   }
 
   /**
-   * The scheduled hours of a date at a branch, in the branch's zone.
-   * Informational (plans/04 D5): booking outside them is allowed. Booked
-   * appointments are not subtracted yet (they arrive with sub-phase 5.3). An
-   * inactive practitioner or membership is available at no time.
+   * The scheduled hours of a date at a branch, in the branch's zone, minus the
+   * practitioner's booked slots at any branch (nobody is in two places at once;
+   * walk-ins take no slot). Informational (plans/04 D5): booking outside these
+   * hours is allowed. An inactive practitioner or membership is available at no
+   * time.
    */
   async getAvailability({
     profileId,
@@ -132,10 +137,17 @@ export class PractitionerSchedulesService {
     const timeZone = branch.timezone ?? branch.tenant.timezone;
     const isBookable =
       profile.isActive && profile.membership.status === 'active';
-    const intervals = getScheduleIntervals({
+    const workingHours = getScheduleIntervals({
       date: query.date,
       timeZone,
       blocks: isBookable ? profile.schedules : [],
+    });
+    const intervals = subtractIntervals({
+      intervals: workingHours,
+      busyIntervals: await this.findBookedSlots({
+        practitionerMembershipId: profile.membershipId,
+        during: getBranchDayInterval({ date: query.date, timeZone }),
+      }),
     });
     return {
       date: query.date,
@@ -145,5 +157,23 @@ export class PractitionerSchedulesService {
         endsAt: interval.endsAt.toISOString(),
       })),
     };
+  }
+
+  private findBookedSlots({
+    practitionerMembershipId,
+    during,
+  }: {
+    practitionerMembershipId: string;
+    during: TimeInterval;
+  }): Promise<TimeInterval[]> {
+    return this.db.appointment.findMany({
+      where: {
+        ...SLOT_HOLDING_APPOINTMENT_FILTER,
+        practitionerMembershipId,
+        startsAt: { lt: during.endsAt },
+        endsAt: { gt: during.startsAt },
+      },
+      select: { startsAt: true, endsAt: true },
+    });
   }
 }

@@ -1,0 +1,63 @@
+// Appointments (plans/04-appointments.md §4). Tenant-owned, with composite
+// relations: a row physically cannot point at another clinic's branch, patient,
+// member or service.
+
+enum AppointmentKind {
+  scheduled
+  walk_in
+
+  @@map("appointment_kind")
+}
+
+enum AppointmentStatus {
+  scheduled
+  checked_in
+  completed
+  cancelled
+  no_show
+
+  @@map("appointment_status")
+}
+
+/// Cancelled, never deleted. The database refuses two overlapping slots of one
+/// practitioner (an exclusion constraint in the migration, which Prisma does not
+/// model) and rows whose times, status and timestamps disagree (check
+/// constraints).
+model Appointment {
+  id                       String            @id @default(uuid(7)) @db.Uuid
+  tenantId                 String            @map("tenant_id") @db.Uuid
+  branchId                 String            @map("branch_id") @db.Uuid
+  patientId                String            @map("patient_id") @db.Uuid
+  /// A member with a practitioner profile; the profile is checked at booking.
+  practitionerMembershipId String            @map("practitioner_membership_id") @db.Uuid
+  serviceId                String?           @map("service_id") @db.Uuid
+  kind                     AppointmentKind
+  status                   AppointmentStatus @default(scheduled)
+  /// A walk-in's start is its arrival, and its end an estimate.
+  startsAt                 DateTime          @map("starts_at") @db.Timestamptz(6)
+  endsAt                   DateTime          @map("ends_at") @db.Timestamptz(6)
+  /// The purpose of the visit, never symptoms: every role can read it.
+  reason                   String?
+  checkedInAt              DateTime?         @map("checked_in_at") @db.Timestamptz(6)
+  cancelledAt              DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason             String?           @map("cancel_reason")
+  version                  Int               @default(1)
+  createdByMembershipId    String            @map("created_by_membership_id") @db.Uuid
+  updatedByMembershipId    String            @map("updated_by_membership_id") @db.Uuid
+  createdAt                DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant             Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch             Branch           @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  patient            Patient          @relation(fields: [tenantId, patientId], references: [tenantId, id], onDelete: Restrict)
+  practitionerMember TenantMembership @relation("AppointmentPractitioner", fields: [tenantId, practitionerMembershipId], references: [tenantId, id], onDelete: Restrict)
+  service            Service?         @relation(fields: [tenantId, serviceId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember    TenantMembership @relation("AppointmentCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember    TenantMembership @relation("AppointmentUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, branchId, startsAt])
+  @@index([tenantId, practitionerMembershipId, startsAt])
+  @@index([tenantId, patientId, startsAt])
+  @@map("appointments")
+}

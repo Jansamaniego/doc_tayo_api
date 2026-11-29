@@ -124,7 +124,7 @@ export class PractitionersController {
   @ApiOperation({
     summary: 'Scheduled hours of one date at one branch',
     description:
-      'Informational: booking outside these hours is allowed. Booked appointments are not subtracted yet.',
+      'Working hours minus booked appointments at any branch (walk-ins take no slot). Informational: booking outside these hours is allowed.',
   })
   @ApiOkResponse({ type: AvailabilityEnvelope })
   @ApiNotFoundResponse({ description: NOT_FOUND_NOTE })

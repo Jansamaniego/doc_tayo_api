@@ -1,5 +1,5 @@
 import { DomainError } from '../errors/domain-error.js';
-import { getBranchDayInterval } from './branch-day.js';
+import { getBranchDate, getBranchDayInterval } from './branch-day.js';
 
 const iso = ({ startsAt, endsAt }: { startsAt: Date; endsAt: Date }) => [
   startsAt.toISOString(),
@@ -144,5 +144,22 @@ describe('getBranchDayInterval (plans/04 §7.3)', () => {
         ).toThrow(RangeError);
       },
     );
+  });
+});
+
+describe('getBranchDate', () => {
+  it.each([
+    ['Asia/Manila', '2026-12-06T15:59:59Z', '2026-12-06'],
+    ['Asia/Manila', '2026-12-06T16:00:00Z', '2026-12-07'],
+    ['America/New_York', '2026-01-01T04:59:59Z', '2025-12-31'],
+    ['UTC', '2026-12-07T00:00:00Z', '2026-12-07'],
+  ])('in %s, %s is on %s', (timeZone, instant, date) => {
+    expect(getBranchDate({ instant: new Date(instant), timeZone })).toBe(date);
+  });
+
+  it('refuses an invalid zone', () => {
+    expect(() =>
+      getBranchDate({ instant: new Date(), timeZone: 'Nowhere/City' }),
+    ).toThrow(RangeError);
   });
 });
