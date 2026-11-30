@@ -44,6 +44,10 @@ model Tenant {
   practitionerSchedules PractitionerSchedule[]
   services              Service[]
   appointments          Appointment[]
+  encounters            Encounter[]
+  vitalSigns            VitalSigns[]
+  diagnoses             Diagnosis[]
+  encounterAmendments   EncounterAmendment[]
 
   rolePermissions RolePermission[]
   membershipRoles MembershipRole[]
@@ -67,6 +71,7 @@ model Branch {
 
   practitionerSchedules PractitionerSchedule[]
   appointments          Appointment[]
+  encounters            Encounter[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -99,6 +104,15 @@ model TenantMembership {
   appointmentsAsPractitioner Appointment[] @relation("AppointmentPractitioner")
   appointmentsCreated        Appointment[] @relation("AppointmentCreatedBy")
   appointmentsUpdated        Appointment[] @relation("AppointmentUpdatedBy")
+
+  encountersAsPractitioner Encounter[]          @relation("EncounterPractitioner")
+  encountersFinalized      Encounter[]          @relation("EncounterFinalizedBy")
+  encountersCreated        Encounter[]          @relation("EncounterCreatedBy")
+  encountersUpdated        Encounter[]          @relation("EncounterUpdatedBy")
+  vitalSignsRecorded       VitalSigns[]         @relation("VitalSignsRecordedBy")
+  diagnosesCreated         Diagnosis[]          @relation("DiagnosisCreatedBy")
+  diagnosesUpdated         Diagnosis[]          @relation("DiagnosisUpdatedBy")
+  amendmentsAuthored       EncounterAmendment[] @relation("EncounterAmendmentAuthor")
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])

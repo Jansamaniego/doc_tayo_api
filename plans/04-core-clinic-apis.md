@@ -1,7 +1,7 @@
 # Plan 04 — Core Clinic Management APIs (Master Plan Phase 5)
 
 > **Parent:** [`../plan.md`](../plan.md) (source of truth). This plan implements **Phase 5 — Core Clinic Management APIs** only.
-> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**, as is **5.3 (appointments, §6.4; M5; [`04-appointments.md`](04-appointments.md))**; 5.4–5.5 are not started and everything below that describes them is still a plan. A further sub-phase **5.4a (patient clinical summary: allergies, conditions, medications, history)** is **proposed and awaiting approval** in [`04-clinical-history.md`](04-clinical-history.md); until it is approved, the body below does not include it. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
+> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**, as are **5.3 (appointments, §6.4; M5; [`04-appointments.md`](04-appointments.md))** and **5.4 (encounters, §6.5; M6; [`04-encounters.md`](04-encounters.md), decisions E1–E14 approved 2026-11-29)**; 5.5 is not started and everything below that describes it is still a plan. A further sub-phase **5.4a (patient clinical summary: allergies, conditions, medications, history)** is **proposed and awaiting approval** in [`04-clinical-history.md`](04-clinical-history.md); until it is approved, the body below does not include it. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
 > **Builds on:** [`01-multitenancy.md`](01-multitenancy.md), [`02-authentication.md`](02-authentication.md) and [`03-user-management-and-authorization.md`](03-user-management-and-authorization.md) (all implemented).
 
 Statements marked **(verified)** were checked against the repository or the development database on 2026-11-24. Everything else is a design decision, or an assumption the M1 spike must confirm (§16).
@@ -90,7 +90,7 @@ Each sub-phase ends with its tests green, its endpoints in `docs/openapi.json`, 
 | 5.2 Practitioners, directory, services **(done)** | M4 | Profiles, schedules, availability, directory, services, `GET /me` practitioner id | 7 Appointments (pickers) |
 | 5.3 Appointments **(done)** | M5 | Booking, transitions, exclusion constraint, day and range queries | 7 Appointments |
 | 5.4a Clinical summary (**proposed**, [`04-clinical-history.md`](04-clinical-history.md)) | M5a | Allergies, problem list, medications, past/family/social history, one logged summary read; moves `patients.allergies` out of the patient API | 8 Consultations |
-| 5.4 Encounters | M6 | Start, intake, vitals, notes, diagnoses, sign, amend, void, read logging, immutability trigger | 8 Consultations |
+| 5.4 Encounters **(done)** ([`04-encounters.md`](04-encounters.md)) | M6 | Start, intake, vitals, notes, diagnoses, sign, amend, void, read logging, immutability trigger | 8 Consultations |
 | 5.5 Prescriptions and ICD-10 | M7 | Prescriptions with prescriber snapshot; ICD-10 lookup (D8) | 8 Consultations |
 | 5.6 Completion | M8–M9 | Dev seed, authorization matrix, isolation matrix, docs, plan sync | — |
 
@@ -110,12 +110,12 @@ One Prisma schema file per domain (master plan §6.1): `patients.prisma`, `pract
 | `practitioner_schedules` | `practitioner_profile_id`, `branch_id`, `weekday` (1–7, ISO), `start_minute`, `end_minute` | Minutes of the day (0–1440), check `start_minute < end_minute`; composite FKs to the profile and the branch. Wall clock of the branch's zone. Overlapping blocks for the same practitioner and weekday are refused by the service and by an exclusion constraint. |
 | `services` | `name`, `description?`, `default_duration_minutes` (5–480), `price numeric(12,2)?`, `currency` (`PHP`), `is_active` | Unique `(tenant_id, lower(name))`. Deactivate, never delete (master plan §6.5). Every clinic has a default "General consultation". |
 | `appointments` | `branch_id`, `patient_id`, `practitioner_membership_id`, `service_id?`, `kind` (`scheduled` \| `walk_in`), `starts_at`, `ends_at`, `status` (`scheduled` \| `checked_in` \| `completed` \| `cancelled` \| `no_show`), `reason?` (short, non-clinical), `cancelled_at?`, `cancel_reason?`, `checked_in_at?`, `version`, `created_by_membership_id`, `updated_by_membership_id` | Checks (times at most 8 hours apart, cancellation and check-in fields, walk-in never `scheduled`); no `DELETE` for the runtime role; composite FKs to branch, patient, membership, service; **exclusion constraint** (§7.4); indexes `(tenant_id, branch_id, starts_at)`, `(tenant_id, practitioner_membership_id, starts_at)` and `(tenant_id, patient_id, starts_at)`. |
-| `encounters` | `patient_id`, `branch_id`, `practitioner_membership_id`, `appointment_id?`, `status` (`draft` \| `finalized` \| `voided`), `chief_complaint?`, `subjective?`, `objective?`, `assessment?`, `plan?` (each text, at most 20 000 characters), `started_at`, `finalized_at?`, `finalized_by_membership_id?`, `void_reason?`, `version`, `created_by_membership_id`, `updated_by_membership_id` | `UNIQUE(tenant_id, appointment_id)` (one encounter per appointment); composite FKs; index `(tenant_id, patient_id, started_at DESC)`. |
-| `vital_signs` | `encounter_id`, `measured_at`, `systolic_mmhg?`, `diastolic_mmhg?`, `heart_rate_bpm?`, `respiratory_rate?`, `temperature_c numeric(4,1)?`, `oxygen_saturation_pct?`, `weight_kg numeric(5,2)?`, `height_cm numeric(5,1)?`, `recorded_by_membership_id` | Check constraints for plausible ranges (§7.6); at least one measurement present. |
-| `diagnoses` | `encounter_id`, `icd10_code?`, `description`, `is_primary` | At most one primary per encounter (partial unique index); ICD-10 format check. |
+| `encounters` | `patient_id`, `branch_id`, `practitioner_membership_id`, `appointment_id?`, `status` (`draft` \| `finalized` \| `voided`), `chief_complaint?`, `subjective?`, `objective?`, `assessment?`, `plan?` (each text, at most 20 000 characters), `started_at`, `finalized_at?`, `finalized_by_membership_id?`, `voided_at?`, `void_reason?`, `version`, `created_by_membership_id`, `updated_by_membership_id` | **Built in 5.4.** Partial unique `(tenant_id, appointment_id) WHERE status <> 'voided'` (one non-voided encounter per appointment; plans/04-encounters E4); `voided_at` with `void_reason`; composite FKs; index `(tenant_id, patient_id, started_at DESC)`. |
+| `vital_signs` | `encounter_id`, `measured_at`, `systolic_mmhg?`, `diastolic_mmhg?`, `heart_rate_bpm?`, `respiratory_rate?`, `temperature_c numeric(4,1)?`, `oxygen_saturation_pct?`, `weight_kg numeric(5,2)?`, `height_cm numeric(5,1)?`, `recorded_by_membership_id` | Check constraints for plausible ranges (§7.6); blood pressure as a pair; at least one measurement present. **Built in 5.4.** |
+| `diagnoses` | `encounter_id`, `icd10_code?`, `description`, `is_primary` | At most one primary per encounter (partial unique index); ICD-10 format check. **Built in 5.4.** |
 | `prescriptions` | `encounter_id`, `notes?`, and a **prescriber snapshot** filled at sign time: `prescriber_name`, `prescriber_prc_license_number`, `prescriber_ptr_number?` | One per encounter for now (`UNIQUE(tenant_id, encounter_id)`); items are the list. |
 | `prescription_items` | `prescription_id`, `position`, `generic_name`, `brand_name?`, `strength?` (e.g. "500 mg"), `dosage_form?`, `quantity?`, `instructions` (the "sig"), `duration?` | `UNIQUE(tenant_id, prescription_id, position)`. |
-| `encounter_amendments` | `encounter_id`, `text` (at most 5 000), `reason`, `author_membership_id` | Append-only. |
+| `encounter_amendments` | `encounter_id`, `text` (at most 5 000), `reason`, `author_membership_id` | Append-only; only on a signed encounter (trigger). **Built in 5.4.** |
 | `icd10_codes` (global, only with D8) | `code` (PK), `description`, `searchable` (normalised) | Read-only reference data, loaded by a script; trigram index on `searchable`. |
 | `idempotency_keys` (**built in 5.0**, global) | `key` (text, primary key: the package's `<clinicId>:<userId>` scope plus the client's key), `owner` (text, the package's per-attempt fencing token), `fingerprint`, `response` (serialized JSON, text), `expires_at`, `created_at` | A check constraint makes a row either a lock (owner, no response) or a finished record (response, no owner). **No `tenant_id` column and not in the tenant registry**: the scope is part of the key. `PostgresIdempotencyStore` (§7.5). Index on `expires_at` for the nightly cleanup. |
 
@@ -222,20 +222,23 @@ Detailed in the child plan [`04-appointments.md`](04-appointments.md) (built; de
 
 ### 6.5 Encounters (`modules/encounters`) — sub-phase 5.4
 
+**Built in 5.4.** Detailed in the child plan [`04-encounters.md`](04-encounters.md) (decisions E1–E14 approved 2026-11-29). Beyond the table below: every write answers with the whole encounter (a removal answers `200`, not `204`), so the client always holds the new `version`; one **non-voided** encounter per appointment (E4), the practitioner may differ from the appointment's and be changed while `draft` (E5), a summary list `GET /encounters?appointmentId= | practitionerMembershipId=&status=` with no clinical text and not read-logged (E8), child writes bump the encounter's `version` (E9), and the prescriber snapshot arrives with prescriptions in 5.5 (E2).
+
 | Method and path | Permission | Notes |
 |---|---|---|
 | `POST /encounters` | `encounters.intake` | `{ patientId, branchId, practitionerMembershipId, appointmentId? }`; an appointment must be `checked_in` and match the patient. |
-| `GET /encounters/:encounterId` | `encounters.read` | The whole record: notes, vitals, diagnoses, prescription, amendments. **Logged** (§9). |
-| `GET /patients/:patientId/encounters` | `encounters.read` | History, newest first: date, practitioner, status, primary diagnosis. **Logged**. |
-| `PATCH /encounters/:encounterId` | `encounters.intake` for `chiefComplaint`; `encounters.document` for the SOAP fields | Server-side draft saving (frontend D-15): the client sends the changed fields and `version` every few seconds; the answer carries the new `version`. Only while `draft`. |
+| `GET /encounters?appointmentId= \| practitionerMembershipId=&status=` | `encounters.read` | Summary rows (no clinical text): an appointment's consultation, a doctor's drafts. Not logged. |
+| `GET /encounters/:encounterId` | `encounters.read` | The whole record: notes, vitals, diagnoses, amendments (the prescription from 5.5). **Logged** (§9). |
+| `GET /patients/:patientId/encounters` | `encounters.read` | History, newest first: date, practitioner, status, chief complaint and all diagnoses (primary first); voided hidden unless `includeVoided`. **Logged**. |
+| `PATCH /encounters/:encounterId` | `encounters.intake` for `chiefComplaint`; `encounters.document` also for the SOAP fields and `practitionerMembershipId` (checked in the service) | Server-side draft saving (frontend D-15): the client sends the changed fields and `version` after a pause in typing; the answer carries the new `version`. Only while `draft`. |
 | `POST /encounters/:encounterId/vital-signs` | `encounters.intake` | One measurement set; several per encounter. |
 | `DELETE /encounters/:encounterId/vital-signs/:vitalSignsId` | `encounters.intake` | Only while `draft` (a mistyped value). |
 | `POST /encounters/:encounterId/diagnoses`, `PATCH` and `DELETE …/diagnoses/:diagnosisId` | `encounters.document` | Only while `draft`. |
-| `POST /encounters/:encounterId/sign` | `encounters.sign` | The encounter's own practitioner only; `version`. Copies the prescriber snapshot, sets the appointment `completed`. Irreversible. |
+| `POST /encounters/:encounterId/sign` | `encounters.sign` | The encounter's own practitioner only; `version`. Sets a linked `checked_in` appointment `completed` (E11); from 5.5 also copies the prescriber snapshot. Irreversible. |
 | `POST /encounters/:encounterId/amendments` | `encounters.sign` | `{ text, reason }`; only when `finalized`. |
 | `POST /encounters/:encounterId/void` | `encounters.sign` | `{ reason, version }`; only while `draft` (started by mistake). |
 
-The proposed [`04-clinical-history.md`](04-clinical-history.md) §9 would change the history response (chief complaint and all diagnoses) if approved.
+The history row already carries the chief complaint and all diagnoses, which the proposed [`04-clinical-history.md`](04-clinical-history.md) §9 asked for.
 
 ### 6.6 Prescriptions (`modules/encounters/prescriptions`) — sub-phase 5.5
 
@@ -323,9 +326,9 @@ These refuse typing errors, not unusual patients; the exact limits are to be con
 
 ### 7.7 Immutable clinical records
 
-- **Service rule:** every write to an encounter or its children checks `status = 'draft'`; otherwise `409 RECORD_FINALIZED`.
-- **Database backstop (D3):** `BEFORE INSERT OR UPDATE OR DELETE` triggers on `vital_signs`, `diagnoses`, `prescriptions` and `prescription_items` raise unless their encounter is `draft`; a `BEFORE UPDATE OR DELETE` trigger on `encounters` raises unless `OLD.status = 'draft'`, so signing and voiding (both leave `draft`) are the last change an encounter ever gets. Signing therefore writes the prescriber snapshot **before** it changes the encounter's status, in the same transaction. Amendments are inserts into `encounter_amendments`, which has no `UPDATE`/`DELETE` grant.
-- A trigger error is mapped to `409 RECORD_FINALIZED` (spike S2 confirms its shape), so a bug in a service still cannot change a signed record.
+- **Service rule (built in 5.4, ADR-0015):** every write to an encounter or its children first takes the encounter's row lock while it is a `draft` (`lockDraftEncounter`); otherwise `409 RECORD_FINALIZED`.
+- **Database backstop (D3):** `BEFORE INSERT OR UPDATE OR DELETE` triggers on `vital_signs`, `diagnoses`, `prescriptions` and `prescription_items` raise unless their encounter is `draft`; a `BEFORE UPDATE OR DELETE` trigger on `encounters` raises unless `OLD.status = 'draft'`, so signing and voiding (both leave `draft`) are the last change an encounter ever gets. Signing therefore writes the prescriber snapshot **before** it changes the encounter's status, in the same transaction. Amendments are inserts into `encounter_amendments`, which has no `UPDATE`/`DELETE` grant, and a trigger refuses one on an encounter that is not signed. **Built in 5.4** for `encounters`, `vital_signs`, `diagnoses` and `encounter_amendments`; 5.5 attaches the same trigger to the prescription tables. The triggers leave an encounter that does not exist to the foreign key.
+- A trigger error is mapped to `409 RECORD_FINALIZED` through its `HINT` (`getPostgresErrorHint`; the shape was confirmed for a typed Prisma call on 2026-11-29), so a bug in a service still cannot change a signed record.
 
 ### 7.8 Policies (pure functions, like `membership.policy.ts`)
 
@@ -336,7 +339,7 @@ These refuse typing errors, not unusual patients; the exact limits are to be con
 | | The patient is not archived | `409 PATIENT_ARCHIVED` |
 | `encounter.policy.ts` | Edit only while `draft` | `409 RECORD_FINALIZED` |
 | | Sign only by the encounter's practitioner | `403 NOT_ENCOUNTER_PRACTITIONER` |
-| | Sign needs at least one diagnosis or an assessment (Q8; recommended) | `422 ENCOUNTER_INCOMPLETE` |
+| | Sign needs at least one diagnosis or a non-blank assessment (Q8 item 1; assumed in 5.4) | `422 ENCOUNTER_INCOMPLETE` |
 | | Amend only when `finalized`; void only when `draft` | `409 CONFLICT` |
 | | A linked appointment must be `checked_in` and for the same patient | `409 CONFLICT` |
 
@@ -371,11 +374,12 @@ Same transaction as the write (`AuditService`, field names only, never values):
 | `practitioner_profile.created`, `practitioner_profile.updated`, `practitioner_schedule.replaced` | `practitioner_profile` |
 | `service.created`, `service.updated` | `service` |
 | `appointment.booked`, `appointment.rescheduled`, `appointment.checked_in`, `appointment.cancelled`, `appointment.no_show`, `appointment.completed` | `appointment` |
-| `encounter.started`, `encounter.updated`, `encounter.vital_signs_recorded`, `encounter.vital_signs_removed`, `encounter.diagnosis_added` / `_changed` / `_removed`, `encounter.prescription_saved` / `_removed`, `encounter.signed`, `encounter.amended`, `encounter.voided` | `encounter` |
+| `encounter.started`, `encounter.updated`, `encounter.vital_signs_recorded`, `encounter.vital_signs_removed`, `encounter.diagnosis_added` / `_changed` / `_removed`, `encounter.signed`, `encounter.amended`, `encounter.voided` (**built in 5.4**); `encounter.prescription_saved` / `_removed` (5.5) | `encounter` |
 | **`encounter.viewed`** (`GET /encounters/:id`), **`patient.history_viewed`** (`GET /patients/:id/encounters`) | `encounter` / `patient` |
 
 - Read logging is a separate insert after the read succeeds (a read has no transaction); a failed insert fails the request with `500` rather than returning an unlogged record (D9).
-- Draft saving writes one `encounter.updated` row per save. At one save every few seconds this is many rows per consultation; D9 records the trade-off (alternative: one row per minute per encounter and user).
+- Draft saving writes one `encounter.updated` row per save that changed something (none for a no-change save; plans/04-encounters E12), and the frontend saves after a pause in typing. D9 records the trade-off (alternative: one row per minute per encounter and user).
+- The summary list `GET /encounters` (no clinical text) and the answers to writes are not read-logged (plans/04-encounters E8, ADR-0017).
 - Patient search and demographic reads are **not** logged (volume, and they hold no clinical data). Possible-duplicate checks are not logged.
 
 ---
@@ -387,16 +391,16 @@ Same transaction as the write (`AuditService`, field names only, never values):
 | `VERSION_CONFLICT` | 409 | Stale `version` (§7.9); the client reloads and merges. **Added in 5.0** |
 | `APPOINTMENT_OVERLAP` | 409 | The practitioner already has an appointment then (§7.4) |
 | `PATIENT_ARCHIVED` | 409 | Booking or starting an encounter for an archived patient |
-| `RECORD_FINALIZED` | 409 | Any change to a signed or voided encounter (§7.7) |
+| `RECORD_FINALIZED` | 409 | Any change to a signed or voided encounter (§7.7). **Added in 5.4** |
 | `NOT_A_PRACTITIONER` | 422 | The chosen member has no active practitioner profile |
-| `NOT_ENCOUNTER_PRACTITIONER` | 403 | Signing someone else's encounter |
-| `ENCOUNTER_INCOMPLETE` | 422 | Signing without an assessment or a diagnosis (if Q8 confirms) |
+| `NOT_ENCOUNTER_PRACTITIONER` | 403 | Signing someone else's encounter. **Added in 5.4** |
+| `ENCOUNTER_INCOMPLETE` | 422 | Signing without an assessment or a diagnosis (Q8 item 1 assumed, plans/04-encounters §14). **Added in 5.4** |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | Same key, different request body or URL. **Added in 5.0** |
 | `IDEMPOTENCY_KEY_IN_USE` | 409 | Same key while the first request is still running (`Retry-After`); replaces the drafted `IDEMPOTENCY_IN_PROGRESS`, which became the package's own name. **Added in 5.0** |
 | `IDEMPOTENCY_KEY_INVALID` | 400 | The key is not 1–255 printable ASCII characters. **Added in 5.0** |
 | `TENANT_MISMATCH` | 409 | `X-Expected-Tenant-Id` differs from the active clinic (D7). **Added in 5.0** |
 
-Wrong-state transitions keep the existing `409 CONFLICT`, as in Phase 4. Each code goes into `src/common/errors/error-codes.ts` and `docs/error-codes.md` (the sync test covers them) and into the OpenAPI error enum **in the sub-phase that produces it**, as the master plan §6 rule says (a code with no producer would be dead surface). 5.0 added the five marked above and 5.3 added `APPOINTMENT_OVERLAP`, `PATIENT_ARCHIVED` and `NOT_A_PRACTITIONER`; the rest arrive with 5.4.
+Wrong-state transitions keep the existing `409 CONFLICT`, as in Phase 4. Each code goes into `src/common/errors/error-codes.ts` and `docs/error-codes.md` (the sync test covers them) and into the OpenAPI error enum **in the sub-phase that produces it**, as the master plan §6 rule says (a code with no producer would be dead surface). 5.0 added the five marked above, 5.3 added `APPOINTMENT_OVERLAP`, `PATIENT_ARCHIVED` and `NOT_A_PRACTITIONER`, and 5.4 added `RECORD_FINALIZED`, `NOT_ENCOUNTER_PRACTITIONER` and `ENCOUNTER_INCOMPLETE`.
 
 ---
 
@@ -525,7 +529,7 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 | M3 | **5.1 Patients** | **Done (2026-11-25).** §12.3 green; patients part of `docs/clinical-integration.md` written; as built: §19 |
 | M4 | **5.2 Practitioners, directory, services** | §12.4 green; guide updated. **Done:** practitioners and directory 2026-11-25, services 2026-11-26 ([`04-services-catalog.md`](04-services-catalog.md)) |
 | M5 | **5.3 Appointments** | **Done (2026-11-27).** §12.5 green; guide updated ([`04-appointments.md`](04-appointments.md) §15) |
-| M6 | **5.4 Encounters** (without prescriptions) | §12.6 except prescriptions green; immutability part of §12.1 green |
+| M6 | **5.4 Encounters** (without prescriptions) | **Done (2026-11-29).** §12.6 except prescriptions green; immutability part of §12.1 green ([`04-encounters.md`](04-encounters.md) §17) |
 | M7 | **5.5 Prescriptions and ICD-10** (ICD-10 only with D8) | §12.6 prescriptions green |
 | M8 | Completion: the dev seed, authorization matrix and isolation matrix were extended sub-phase by sub-phase (§3.3); here they are reviewed as a whole, the seed is re-run twice, and log hygiene is added | §12.8–§12.11 green; `npm run db:seed:dev` twice creates nothing new |
 | M9 | Docs (§15) and plan sync (`plan.md` and §19 "As Built") | Lint, format, typecheck, unit, e2e and Docker build green |
@@ -545,8 +549,8 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 ## 15. Documentation
 
 - **New:** `docs/clinical-integration.md`, the frontend guide for patients, appointments and consultations (like `staff-management-integration.md`), written sub-phase by sub-phase.
-- **Updated:** `docs/authorization.md` (twenty keys and the clinical-role split **done in 5.0**; `appointment.policy.ts` **done in 5.3**, `encounter.policy.ts` with 5.4), `docs/error-codes.md` (5.0 codes done; each sub-phase adds its own), `docs/database.md` (extensions, the `immutable_unaccent` function, `idempotency_keys` and the search-index finding **done in 5.0**; exclusion constraint, triggers and the counter table with their sub-phases), `docs/security-privacy.md` (idempotency records and the header **done in 5.0**; medical-record read logging, no-store with 5.4), `docs/api-conventions.md` (path parameters, `X-Expected-Tenant-Id`, `Idempotency-Key`, `version` **done in 5.0**; money as decimal strings **done in 5.2**), `docs/frontend-integration.md` (status table **updated in 5.0**; links and seeded data per sub-phase), `docs/openapi.json` (**regenerated in 5.0**), `README.md` (seed contents, per sub-phase).
-- **ADRs:** ADR-0016 idempotency keys (**written in 5.0**), ADR-0015 immutable clinical records (service rule + trigger; with 5.4), ADR-0017 medical-record access logging (with 5.4). The numbers are reserved in that order.
+- **Updated:** `docs/authorization.md` (twenty keys and the clinical-role split **done in 5.0**; `appointment.policy.ts` **done in 5.3**, `encounter.policy.ts` **done in 5.4**), `docs/error-codes.md` (5.0 codes done; each sub-phase adds its own), `docs/database.md` (extensions, the `immutable_unaccent` function, `idempotency_keys` and the search-index finding **done in 5.0**; exclusion constraint, triggers and the counter table with their sub-phases; the triggers **done in 5.4**), `docs/security-privacy.md` (idempotency records and the header **done in 5.0**; medical-record read logging and no-store on `/encounters` **done in 5.4**), `docs/api-conventions.md` (path parameters, `X-Expected-Tenant-Id`, `Idempotency-Key`, `version` **done in 5.0**; money as decimal strings **done in 5.2**), `docs/frontend-integration.md` (status table **updated in 5.0**; links and seeded data per sub-phase), `docs/openapi.json` (**regenerated in 5.0**), `README.md` (seed contents, per sub-phase).
+- **ADRs:** ADR-0016 idempotency keys (**written in 5.0**), ADR-0015 immutable clinical records (service rule + trigger; **written in 5.4**), ADR-0017 medical-record access logging (**written in 5.4**). The consultation screens have their own guide, `docs/consultations-integration.md` (5.4), like appointments.
 - `plan.md`: §0, §3.2 "as built" list, §6.2–§6.3, §7.7 endpoint list, §10 Phase 5, §15 (Q8, Q9 answers).
 
 ---
@@ -569,13 +573,13 @@ Run on 2026-11-24 in scratch databases and scratch scripts (nothing committed, s
 
 - **D1 — Split into six sub-phases (§3.3), each shipped to the frontend on its own. (Applied: 5.0 was started on this basis.)** Alternative: one delivery at the end of the phase.
 - **D2 — Clinical data only for clinical roles. (Applied in 5.0 as the permission grants; to be confirmed by clinicians with Q8.)** Owners, clinic admins and receptionists get no `encounters.*` permission; a doctor-owner holds both roles. Alternative: give owners `encounters.read` (simpler for small clinics, but every owner who is not a clinician could read every record).
-- **D3 — A database trigger as the immutability backstop (§7.7)**, in addition to the service rule. Alternative: the service rule only (simpler migrations, but a future bug could alter a signed record).
+- **D3 — A database trigger as the immutability backstop (§7.7)**, in addition to the service rule. (Applied in 5.4: ADR-0015.) Alternative: the service rule only (simpler migrations, but a future bug could alter a signed record).
 - **D4 — Walk-ins are appointments of kind `walk_in` that never take a slot (§7.4).** Fits clinics that mix booked and walk-in patients without a queue system. Alternative: walk-ins only as encounters without an appointment (then reception has no list of who is waiting).
 - **D5 — Schedules and availability are informational; booking outside the schedule is allowed.** Front desks book overtime and special cases. Alternative: refuse bookings outside the schedule (needs an override flag and more rules).
 - **D6 — Idempotency through `@nestjs/idempotency` if spike S3 is positive, otherwise our own interceptor and table. (Applied in 5.0: S3 was positive; ADR-0016.)** Alternative: no idempotency in Phase 5 (the duplicate-patient check helps, but double taps would still book twice).
 - **D7 — (Applied in 5.0.) Add `X-Expected-Tenant-Id` (frontend D-1) now**, before clinical writes exist. Alternative: rely on the client's own checks.
 - **D8 — ICD-10 lookup: build the table, search endpoint and a loader script that reads a CSV the product owner supplies;** commit no code list until its licence is confirmed (the WHO ICD-10 that PhilHealth uses is licensed; the US ICD-10-CM is public domain but differs). Diagnoses work without it (free text and an optional code). Alternative: skip the lookup in Phase 5.
-- **D9 — Medical-record reads are logged synchronously, and a failed log fails the read;** every draft save is audited. Alternative: log reads asynchronously (faster, but a record could be read unlogged), or coalesce draft-save audit rows.
+- **D9 — Medical-record reads are logged synchronously, and a failed log fails the read;** every draft save is audited (settled for 5.4 by plans/04-encounters E12, approved 2026-11-29: one row per save that changed something). (Applied in 5.4: ADR-0017.) Alternative: log reads asynchronously (faster, but a record could be read unlogged), or coalesce draft-save audit rows.
 - **D10 — (Applied in 5.0.) Add `@date-fns/tz`** for branch-day intervals. Alternative: compute the interval in SQL with `AT TIME ZONE` (no dependency, but raw SQL in the query module).
 - **D11 — Money as a decimal string (`"500.00"`), currency fixed to `PHP`** (frontend D-12). Alternative: integer centavos.
 - **D12 — Our own Philippine-first phone normaliser** (§7.10). Alternative: `libphonenumber-js` (complete, but larger than the need).
@@ -679,3 +683,6 @@ Built and verified; M4 is done. Details, deviations and what was not verified: [
 
 Built and verified. Details, deviations and what was not verified: [`04-appointments.md`](04-appointments.md) §15.
 
+### Sub-phase 5.4 — encounters (M6), 2026-11-29
+
+Built and verified, without prescriptions and ICD-10 lookup (5.5). Details, deviations and what was not verified: [`04-encounters.md`](04-encounters.md) §17. Beyond §6.5 as first written: one non-voided encounter per appointment, a summary list `GET /encounters`, every write answering with the whole encounter (removals `200`, not `204`), and the dev seed's nurse account. Q8 items 1–3 were unanswered and are built as assumptions (§17 of the child plan, §14). `npm run db:test:reset` was found not to work (`TODO-LATER L-35`).

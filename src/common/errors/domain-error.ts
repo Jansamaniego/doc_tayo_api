@@ -1,4 +1,10 @@
-import { ERROR_CODES, type ErrorCode, type FieldError } from './error-codes.js';
+import {
+  ERROR_CODES,
+  type ErrorCode,
+  FIELD_ERROR_CODES,
+  type FieldError,
+  type FieldErrorCode,
+} from './error-codes.js';
 
 /**
  * Business-rule error thrown by services. Status and default message come from
@@ -21,4 +27,11 @@ export class DomainError extends Error {
     this.name = 'DomainError';
     this.status = ERROR_CODES[code].status;
   }
+}
+
+/** `400 VALIDATION_FAILED` for one field, as the validation pipe would answer it. */
+export function rejectField(field: string, code: FieldErrorCode): never {
+  throw new DomainError('VALIDATION_FAILED', {
+    details: [{ field, code, message: FIELD_ERROR_CODES[code] }],
+  });
 }

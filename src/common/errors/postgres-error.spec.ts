@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import {
   getPostgresErrorCode,
+  getPostgresErrorHint,
   getPostgresErrorMessage,
 } from './postgres-error.js';
 
@@ -42,5 +43,39 @@ describe('getPostgresErrorCode', () => {
   ])('is undefined for %s', (_label, error) => {
     expect(getPostgresErrorCode(error)).toBeUndefined();
     expect(getPostgresErrorMessage(error)).toBeUndefined();
+  });
+});
+
+/** A trigger's `RAISE ... USING HINT` (plans/04-encounters §8; M1 check, 2026-11-29). */
+describe('getPostgresErrorHint', () => {
+  const cause = {
+    originalCode: 'P0001',
+    originalMessage: 'encounter is not a draft',
+    hint: 'RECORD_FINALIZED',
+  };
+
+  it.each(['P2039', 'P2010'])('reads the hint of a Prisma %s error', (code) => {
+    const error = prismaError(code, { driverAdapterError: { cause } });
+    expect(getPostgresErrorCode(error)).toBe('P0001');
+    expect(getPostgresErrorHint(error)).toBe('RECORD_FINALIZED');
+  });
+
+  it('reads the hint of a raw DriverAdapterError', () => {
+    const error = Object.assign(new Error('x'), { cause });
+    expect(getPostgresErrorHint(error)).toBe('RECORD_FINALIZED');
+  });
+
+  it.each([
+    [
+      'an error without a hint',
+      prismaError('P2039', {
+        driverAdapterError: { cause: { originalCode: 'P0001' } },
+      }),
+    ],
+    ['a non-text hint', Object.assign(new Error('x'), { cause: { hint: 42 } })],
+    ['a plain error', new Error('x')],
+    ['null', null],
+  ])('is undefined for %s', (_label, error) => {
+    expect(getPostgresErrorHint(error)).toBeUndefined();
   });
 });

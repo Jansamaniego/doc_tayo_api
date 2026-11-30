@@ -61,6 +61,7 @@ model Patient {
   createdByMember TenantMembership @relation("PatientCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
   updatedByMember TenantMembership @relation("PatientUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
   appointments    Appointment[]
+  encounters      Encounter[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, patientNumber])

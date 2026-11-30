@@ -13,3 +13,13 @@ export const TrimToNull = () =>
     const trimmed = value.trim();
     return trimmed === '' ? null : trimmed;
   });
+
+/**
+ * Blank text becomes `null`; any other text is kept exactly as typed. For notes
+ * saved while the user types (plans/04-encounters §5.2): trimming would eat the
+ * space they just typed.
+ */
+export const BlankToNull = () =>
+  Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && value.trim() === '' ? null : value,
+  );

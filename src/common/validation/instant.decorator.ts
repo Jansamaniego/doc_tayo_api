@@ -12,3 +12,11 @@ const INSTANT_TO_THE_MINUTE =
  */
 export const IsInstantToTheMinute = () =>
   applyDecorators(Matches(INSTANT_TO_THE_MINUTE), IsISO8601({ strict: true }));
+
+/** Date, time and a zone; seconds allowed: `2026-12-07T09:00:30+08:00`. */
+const INSTANT_WITH_ZONE =
+  /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/;
+
+/** A moment that was observed (a measurement), to the second; the zone is still required. */
+export const IsInstant = () =>
+  applyDecorators(Matches(INSTANT_WITH_ZONE), IsISO8601({ strict: true }));

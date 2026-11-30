@@ -6,6 +6,7 @@
 interface PostgresCause {
   originalCode?: unknown;
   originalMessage?: unknown;
+  hint?: unknown;
 }
 
 function readPostgresCause(error: unknown): PostgresCause | undefined {
@@ -29,4 +30,13 @@ export function getPostgresErrorCode(error: unknown): string | undefined {
 export function getPostgresErrorMessage(error: unknown): string | undefined {
   const message = readPostgresCause(error)?.originalMessage;
   return typeof message === 'string' ? message : undefined;
+}
+
+/**
+ * The HINT of a `RAISE ... USING HINT`. Our triggers put the API error code
+ * there (plans/04-encounters §8), so it is never guessed from message text.
+ */
+export function getPostgresErrorHint(error: unknown): string | undefined {
+  const hint = readPostgresCause(error)?.hint;
+  return typeof hint === 'string' ? hint : undefined;
 }

@@ -805,6 +805,24 @@ describe('appointments (real PostgreSQL)', () => {
   });
 
   describe('check-in, cancel and no-show', () => {
+    it('a completed appointment (its consultation was signed) can no longer change', async () => {
+      const appointment = await booked();
+      // Only signing a consultation completes an appointment (plans/04-encounters §7.3).
+      await owner.appointment.update({
+        where: { id: appointment.id },
+        data: { status: 'completed', checkedInAt: new Date(NOW) },
+      });
+      clock.setTime(manila('09:05'));
+      for (const res of [
+        await act(appointment.id, 'check-in', { version: 1 }),
+        await act(appointment.id, 'cancel', { version: 1, reason: 'x' }),
+        await act(appointment.id, 'no-show', { version: 1 }),
+        await patch(appointment.id, { version: 1, reason: 'x' }),
+      ]) {
+        expectError(res, 409, 'CONFLICT');
+      }
+    });
+
     it('checks in on the day, recording when', async () => {
       const appointment = await booked();
       const res = await act(appointment.id, 'check-in', {

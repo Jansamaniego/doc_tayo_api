@@ -22,7 +22,8 @@ Read next, as needed: [authentication.md](authentication.md) (why it works this 
 | Staff directory (`/directory`), practitioner profiles, weekly schedules and availability (`/practitioners`), `GET /me` → `practitionerProfileId` and `membershipId` (D-35) | **Available** (`directory.read`; `practitioners.manage` to edit; [clinical-integration.md](clinical-integration.md)) |
 | Services catalog (`/services`): list, view, add, edit, deactivate | **Available** (`services.read`; `services.manage` to edit; [clinical-integration.md](clinical-integration.md#52-services-catalog)) |
 | Appointments (`/appointments`, `/patients/:patientId/appointments`): day and week lists, booking, walk-ins, rescheduling, check-in, cancel, no-show | **Available** (`appointments.read`, `appointments.manage`; [appointments-integration.md](appointments-integration.md)) |
-| Consultations, prescriptions | **Not available yet** (Phase 5 sub-phases 5.4 and 5.5; each is announced here when its endpoints and its part of the clinical guide are ready) |
+| Consultations (`/encounters`, `/patients/:patientId/encounters`): start, intake and vital signs, SOAP notes with autosave, diagnoses, sign, amend, void, a patient's history | **Available** (`encounters.read`, `.intake`, `.document`, `.sign`; clinical roles only; [consultations-integration.md](consultations-integration.md)) |
+| Prescriptions, ICD-10 code search | **Not available yet** (Phase 5 sub-phase 5.5; announced here when its endpoints and its part of the clinical guide are ready) |
 | Billing, notifications, reports | **Not available** (Phase 6) |
 | Contract fixes from the frontend's requests D-30 and D-1 | **Available** (Phase 5.0): every path parameter is declared in `openapi.json` (the `pathParams()` workaround can go after you re-sync the contract), and the optional `X-Expected-Tenant-Id` header makes the API refuse a request made for the wrong clinic (`409 TENANT_MISMATCH`, see [api-conventions.md](api-conventions.md)) |
 | `Idempotency-Key` header (safe retries of creating requests) | **Ready on the server**, first used by patient registration (sub-phase 5.1); see [api-conventions.md](api-conventions.md) |
@@ -44,9 +45,10 @@ Without Docker, follow the README quick start, then `npm run db:seed:dev`. The s
 
 | Account | Role | Notes |
 |---|---|---|
-| `owner@sunrise.test` | Owner | every permission; one clinic, "Sunrise Clinic" (branches "Main" and "Quezon City Annex") |
-| `clinic-admin@sunrise.test` | Clinic admin | every permission, but not an owner: cannot give or take the Owner role or change an owner's status (see `OWNER_REQUIRED`) |
-| `doctor@sunrise.test` | Doctor | clinical permissions (patients, appointments, medical records); no staff screens, no clinic settings |
+| `owner@sunrise.test` | Owner | every permission except medical records (`encounters.*`); one clinic, "Sunrise Clinic" (branches "Main" and "Quezon City Annex") |
+| `clinic-admin@sunrise.test` | Clinic admin | the owner's permissions (no medical records), but not an owner: cannot give or take the Owner role or change an owner's status (see `OWNER_REQUIRED`) |
+| `doctor@sunrise.test` | Doctor | clinical permissions (patients, appointments, medical records: writes, signs and amends consultations); no staff screens, no clinic settings |
+| `nurse@sunrise.test` | Nurse | patients, appointments, and consultation intake (start, chief complaint, vital signs) and reading records; cannot write the doctor's notes, diagnose or sign |
 | `reception@sunrise.test` | Receptionist | front desk: patients and appointments, **no medical records**; no staff screens; useful for testing hidden/disabled UI and `403` |
 | `owner@lakeside.test` | Owner | every permission; one clinic, "Lakeside Family Clinic" (branch "Main") |
 | `multi@doctayo.test` | Clinic admin in Sunrise Clinic, Doctor in Lakeside Family Clinic | **two clinics**: sign-in selects none, so the clinic picker shows; after switching, the permissions follow the clinic (administration in Sunrise, clinical in Lakeside) |

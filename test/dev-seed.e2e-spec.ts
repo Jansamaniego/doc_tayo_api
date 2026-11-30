@@ -113,6 +113,7 @@ describe('development seed (real PostgreSQL)', () => {
         DEV_SEED.ownerEmail,
         DEV_SEED.clinicAdminEmail,
         DEV_SEED.doctorEmail,
+        DEV_SEED.nurseEmail,
         DEV_SEED.receptionistEmail,
         DEV_SEED.multiClinicEmail,
       ].sort(),
@@ -289,9 +290,10 @@ describe('development seed (real PostgreSQL)', () => {
     expect(second.created).toBe(false);
     expect(second.tenantId).toBe(first.tenantId);
     expect(await owner.tenant.count()).toBe(2);
-    expect(await owner.user.count()).toBe(7);
-    expect(await owner.tenantMembership.count()).toBe(7);
-    expect(await owner.membershipRole.count()).toBe(7);
+    // The nurse account (5.4) made these seven into eight.
+    expect(await owner.user.count()).toBe(8);
+    expect(await owner.tenantMembership.count()).toBe(8);
+    expect(await owner.membershipRole.count()).toBe(8);
     expect(await owner.branch.count()).toBe(3);
     await login(DEV_SEED.ownerEmail).expect(200);
     await login(DEV_SEED.receptionistEmail).expect(200);
@@ -495,7 +497,8 @@ describe('development seed (real PostgreSQL)', () => {
           .sort(),
       ).toEqual([
         'scheduled cancelled',
-        'scheduled checked_in',
+        // Checked in, then completed by the seeded signed consultation (5.4).
+        'scheduled completed',
         'scheduled scheduled',
         'scheduled scheduled',
         'scheduled scheduled',
@@ -518,6 +521,82 @@ describe('development seed (real PostgreSQL)', () => {
       const first = await owner.appointment.count();
       await seedDev(app);
       expect(await owner.appointment.count()).toBe(first);
+    });
+  });
+  describe('sample consultations (sub-phase 5.4)', () => {
+    it('also creates a nurse, who records intake but cannot write notes', async () => {
+      await seedDev(app);
+      const res = await login(DEV_SEED.nurseEmail).expect(200);
+      const auth = {
+        Authorization: `Bearer ${res.body.data.accessToken as string}`,
+      };
+      const me = await request(app.getHttpServer())
+        .get('/api/v1/me')
+        .set(auth)
+        .expect(200);
+      expect(me.body.data.permissions).toEqual(permissionsOfRole('nurse'));
+    });
+
+    it('seeds a nurse’s draft for the walk-in and a signed, amended consultation for the checked-in visit', async () => {
+      const { tenantId } = await seedDev(app);
+      const encounters = await owner.encounter.findMany({
+        where: { tenantId },
+        include: {
+          appointment: true,
+          vitalSigns: true,
+          diagnoses: true,
+          amendments: true,
+          createdByMember: { include: { user: true } },
+        },
+      });
+      expect(encounters.map((row) => row.status).sort()).toEqual([
+        'draft',
+        'finalized',
+      ]);
+      const draft = encounters.find((row) => row.status === 'draft')!;
+      expect(draft.appointment?.kind).toBe('walk_in');
+      expect(draft.createdByMember.user.email).toBe(DEV_SEED.nurseEmail);
+      expect(draft.chiefComplaint).not.toBeNull();
+      expect(draft.vitalSigns).toHaveLength(1);
+      const signed = encounters.find((row) => row.status === 'finalized')!;
+      expect(signed.appointment?.status).toBe('completed');
+      expect(signed.assessment).not.toBeNull();
+      expect(signed.diagnoses).toHaveLength(2);
+      expect(signed.diagnoses.filter((row) => row.isPrimary)).toHaveLength(1);
+      expect(signed.diagnoses.some((row) => row.icd10Code !== null)).toBe(true);
+      expect(signed.amendments).toHaveLength(1);
+      expect(
+        await owner.encounter.count({ where: { tenantId: { not: tenantId } } }),
+      ).toBe(0);
+    });
+
+    it('running again the same day creates nothing new', async () => {
+      await seedDev(app);
+      const counts = async () => [
+        await owner.encounter.count(),
+        await owner.vitalSigns.count(),
+        await owner.diagnosis.count(),
+        await owner.encounterAmendment.count(),
+      ];
+      const first = await counts();
+      await seedDev(app);
+      expect(await counts()).toEqual(first);
+    });
+
+    it('the doctor reads the signed consultation through the API', async () => {
+      await seedDev(app);
+      const res = await login(DEV_SEED.doctorEmail).expect(200);
+      const auth = {
+        Authorization: `Bearer ${res.body.data.accessToken as string}`,
+      };
+      const signed = await owner.encounter.findFirstOrThrow({
+        where: { status: 'finalized' },
+      });
+      const read = await request(app.getHttpServer())
+        .get(`/api/v1/encounters/${signed.id}`)
+        .set(auth)
+        .expect(200);
+      expect(read.body.data.amendments).toHaveLength(1);
     });
   });
 });

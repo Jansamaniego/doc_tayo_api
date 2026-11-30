@@ -7,10 +7,11 @@ For the people (or AI agent) building the DocTayo web app. It covers the clinica
 | [5.1 Patients](#51-patients) | Frontend Phase 6: patient list, search, registration, edit, archive | **Available** |
 | [5.2 Practitioners and directory](#52-practitioners-and-directory) | Doctor and staff pickers, doctor profiles and weekly schedules | **Available** |
 | [5.2 Services catalog](#52-services-catalog) | Service picker, price list settings | **Available** |
-| [5.3 Appointments](appointments-integration.md) | Frontend Phase 7: day and week views, booking, walk-ins, check-in, cancel, no-show | **Available** |
-| 5.4 Consultations, 5.5 Prescriptions | Frontend Phase 8 | Not available yet |
+| [5.3 Appointments](appointments-integration.md) | Frontend Phase 9: day and week views, booking, walk-ins, check-in, cancel, no-show | **Available** |
+| [5.4 Consultations](consultations-integration.md) | Frontend Phase 10: start a consultation, intake and vital signs, SOAP notes with autosave, diagnoses, sign, amend, void, a patient's history | **Available** |
+| 5.5 Prescriptions and ICD-10 search | Frontend Phase 10 (prescriptions) | Not available yet |
 
-**Test accounts** (after `npm run db:seed:dev`, password `dev-password-change-me-123`): in Sunrise Clinic, `reception@sunrise.test`, `doctor@sunrise.test` and `owner@sunrise.test` can all read and manage patients; `multi@doctayo.test` sees a different patient list in each clinic after switching. The seed registers 8 patients in Sunrise (accents, a child with a guardian, a likely duplicate pair with the same phone, one archived) and 2 in Lakeside.
+**Test accounts** (after `npm run db:seed:dev`, password `dev-password-change-me-123`): in Sunrise Clinic, `reception@sunrise.test`, `doctor@sunrise.test`, `nurse@sunrise.test` and `owner@sunrise.test` can all read and manage patients (only the doctor and the nurse can open consultations); `multi@doctayo.test` sees a different patient list in each clinic after switching. The seed registers 8 patients in Sunrise (accents, a child with a guardian, a likely duplicate pair with the same phone, one archived) and 2 in Lakeside.
 
 ## Rules that apply to every clinical request
 
@@ -151,3 +152,7 @@ Who sees what: `services.read` (all five default roles) lists and views; `servic
 ## 5.3 Appointments
 
 **Detailed in [appointments-integration.md](appointments-integration.md)**: the day and week views, booking and walk-ins, check-in, cancel and no-show, rescheduling, a patient's visits, every error and what to show, and the seeded appointments. In short: all five default roles hold `appointments.read` and `appointments.manage`; dates are days in the branch's time zone; booking sends an `Idempotency-Key` and every change sends `version`; the database refuses double booking (`409 APPOINTMENT_OVERLAP`); the visit reason is the purpose of the visit, never symptoms.
+
+## 5.4 Consultations
+
+**Detailed in [consultations-integration.md](consultations-integration.md)**: starting a consultation, intake and vital signs, SOAP notes with autosave, diagnoses, signing, amendments, voiding, the record and a patient's history, every error and what to show, and the seeded consultations. In short: medical records are for clinical roles only (`encounters.*`: doctors all four, nurses `read` and `intake`); every read of a record is logged; every write answers with the whole consultation and its new `version`; a signed consultation never changes (`409 RECORD_FINALIZED`), corrections are amendments.

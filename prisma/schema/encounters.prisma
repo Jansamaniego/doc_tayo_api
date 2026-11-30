@@ -1,0 +1,133 @@
+// Encounters: one consultation each (plans/04-encounters.md §4). Tenant-owned,
+// with composite relations: a row physically cannot point at another clinic's
+// patient, branch, member, appointment or encounter.
+//
+// The migration also holds what Prisma does not model: the partial unique
+// indexes (one non-voided encounter per appointment, one primary diagnosis per
+// encounter) and the immutability triggers (nothing changes once an encounter
+// has left `draft`; amendments only on a signed one).
+
+enum EncounterStatus {
+  draft
+  finalized
+  voided
+
+  @@map("encounter_status")
+}
+
+/// Voided, never deleted. Signing (`finalized`) and voiding are the last change
+/// it ever gets: a database trigger refuses any later update.
+model Encounter {
+  id                       String          @id @default(uuid(7)) @db.Uuid
+  tenantId                 String          @map("tenant_id") @db.Uuid
+  patientId                String          @map("patient_id") @db.Uuid
+  branchId                 String          @map("branch_id") @db.Uuid
+  /// The member who signs. Has an active practitioner profile (checked by the service).
+  practitionerMembershipId String          @map("practitioner_membership_id") @db.Uuid
+  appointmentId            String?         @map("appointment_id") @db.Uuid
+  status                   EncounterStatus @default(draft)
+  chiefComplaint           String?         @map("chief_complaint")
+  subjective               String?
+  objective                String?
+  assessment               String?
+  plan                     String?
+  startedAt                DateTime        @map("started_at") @db.Timestamptz(6)
+  finalizedAt              DateTime?       @map("finalized_at") @db.Timestamptz(6)
+  finalizedByMembershipId  String?         @map("finalized_by_membership_id") @db.Uuid
+  voidedAt                 DateTime?       @map("voided_at") @db.Timestamptz(6)
+  voidReason               String?         @map("void_reason")
+  version                  Int             @default(1)
+  createdByMembershipId    String          @map("created_by_membership_id") @db.Uuid
+  updatedByMembershipId    String          @map("updated_by_membership_id") @db.Uuid
+  createdAt                DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant             Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  patient            Patient              @relation(fields: [tenantId, patientId], references: [tenantId, id], onDelete: Restrict)
+  branch             Branch               @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  practitionerMember TenantMembership     @relation("EncounterPractitioner", fields: [tenantId, practitionerMembershipId], references: [tenantId, id], onDelete: Restrict)
+  appointment        Appointment?         @relation(fields: [tenantId, appointmentId], references: [tenantId, id], onDelete: Restrict)
+  finalizedByMember  TenantMembership?    @relation("EncounterFinalizedBy", fields: [tenantId, finalizedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember    TenantMembership     @relation("EncounterCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember    TenantMembership     @relation("EncounterUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  vitalSigns         VitalSigns[]
+  diagnoses          Diagnosis[]
+  amendments         EncounterAmendment[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, patientId, startedAt(sort: Desc)])
+  @@index([tenantId, practitionerMembershipId, status, startedAt])
+  @@map("encounters")
+}
+
+/// One measurement set. Ranges are typing-error checks (plans/04 §7.6), in the
+/// migration's check constraints and the DTO.
+model VitalSigns {
+  id                     String   @id @default(uuid(7)) @db.Uuid
+  tenantId               String   @map("tenant_id") @db.Uuid
+  encounterId            String   @map("encounter_id") @db.Uuid
+  measuredAt             DateTime @map("measured_at") @db.Timestamptz(6)
+  systolicMmhg           Int?     @map("systolic_mmhg")
+  diastolicMmhg          Int?     @map("diastolic_mmhg")
+  heartRateBpm           Int?     @map("heart_rate_bpm")
+  respiratoryRate        Int?     @map("respiratory_rate")
+  temperatureC           Decimal? @map("temperature_c") @db.Decimal(4, 1)
+  oxygenSaturationPct    Int?     @map("oxygen_saturation_pct")
+  weightKg               Decimal? @map("weight_kg") @db.Decimal(5, 2)
+  heightCm               Decimal? @map("height_cm") @db.Decimal(5, 1)
+  recordedByMembershipId String   @map("recorded_by_membership_id") @db.Uuid
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  encounter        Encounter        @relation(fields: [tenantId, encounterId], references: [tenantId, id], onDelete: Restrict)
+  recordedByMember TenantMembership @relation("VitalSignsRecordedBy", fields: [tenantId, recordedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, encounterId, measuredAt])
+  @@map("vital_signs")
+}
+
+/// ICD-10 coded where the doctor knows the code (format check only until the
+/// lookup of 5.5). At most one primary per encounter (partial unique index).
+model Diagnosis {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  encounterId           String   @map("encounter_id") @db.Uuid
+  icd10Code             String?  @map("icd10_code")
+  description           String
+  isPrimary             Boolean  @default(false) @map("is_primary")
+  createdByMembershipId String   @map("created_by_membership_id") @db.Uuid
+  updatedByMembershipId String   @map("updated_by_membership_id") @db.Uuid
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  encounter       Encounter        @relation(fields: [tenantId, encounterId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember TenantMembership @relation("DiagnosisCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember TenantMembership @relation("DiagnosisUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, encounterId])
+  @@map("diagnoses")
+}
+
+/// A correction added beside a signed record. Append-only: the runtime role
+/// cannot update or delete it.
+model EncounterAmendment {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  tenantId           String   @map("tenant_id") @db.Uuid
+  encounterId        String   @map("encounter_id") @db.Uuid
+  text               String
+  reason             String
+  authorMembershipId String   @map("author_membership_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  encounter    Encounter        @relation(fields: [tenantId, encounterId], references: [tenantId, id], onDelete: Restrict)
+  authorMember TenantMembership @relation("EncounterAmendmentAuthor", fields: [tenantId, authorMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, encounterId, createdAt])
+  @@map("encounter_amendments")
+}

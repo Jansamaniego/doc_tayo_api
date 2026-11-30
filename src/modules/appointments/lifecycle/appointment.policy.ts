@@ -24,9 +24,11 @@ export type AppointmentTransition =
   /** `timeZone` is the branch's: check-in belongs to the appointment's own day there. */
   | { action: 'check_in'; now: Date; timeZone: string }
   | { action: 'cancel' }
-  | { action: 'no_show'; now: Date };
+  | { action: 'no_show'; now: Date }
+  /** Only by signing the linked consultation (plans/04-encounters §7.3). */
+  | { action: 'complete' };
 
-/** The state machine of plans/04-appointments §6. Completing arrives with consultations (5.4). */
+/** The state machine of plans/04-appointments §6. */
 export function assertTransitionAllowed({
   appointment,
   transition,
@@ -50,6 +52,9 @@ export function assertTransitionAllowed({
       break;
     case 'no_show':
       isAllowed = status === 'scheduled' && transition.now >= startsAt;
+      break;
+    case 'complete':
+      isAllowed = status === 'checked_in';
       break;
   }
   if (!isAllowed) throw new DomainError('CONFLICT');

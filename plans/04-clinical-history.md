@@ -2,6 +2,7 @@
 
 > **Parent:** [`04-core-clinic-apis.md`](04-core-clinic-apis.md). The parent stays the source of truth for Phase 5; this plan proposes a new sub-phase **5.4a**, built **before** 5.4 (encounters).
 > **Status:** **Draft, awaiting approval (written 2026-11-28). Nothing in this plan is built.** The decisions in §13 and the clinician questions in §14 are open.
+> **Note (2026-11-29):** sub-phase 5.4 (encounters, [`04-encounters.md`](04-encounters.md)) was built first, so H1 ("before encounters") no longer applies as written, and §2 is out of date where it says no encounter, diagnosis or vital-sign model exists. Of §9, the first row is built (the history row carries the chief complaint and all diagnoses); the second (adding a diagnosis to the problem list, `source_encounter_id`) is planned in 04-encounters §15 for when this plan is built.
 > **Proposed milestone:** **M5a**, between M5 and M6.
 
 Statements marked **(verified)** were checked against the repository on 2026-11-28. Everything else is a proposed design decision.

@@ -34,6 +34,8 @@ Rules:
 | L-30 | Block whole days for a practitioner or branch (leave, holidays): no bookings, and availability shows none | A clinic asks for it, or clinicians answer Q8 item 5 | plans/04-appointments A12 |
 | L-31 | Recurring appointments (a series booked at once) | Clinics with regular follow-ups ask for it | plans/04-appointments A12 |
 | L-32 | Undo an appointment transition (un-check-in, reinstate a cancelled or no-show appointment) | Reception reports mistakes that booking again does not solve | plans/04-appointments A6, A12 |
+| L-33 | A reminder or list of consultations left unsigned past their day (beyond `GET /encounters?status=draft`) | Doctors leave drafts unsigned and clinics ask for a nudge | plans/04-encounters E14 |
+| L-34 | Backdated consultations, for entering paper records | A clinic migrating from paper asks for it (5.4a's summary entries may be enough) | plans/04-encounters E14 |
 
 ## Security and data
 
@@ -58,11 +60,12 @@ Rules:
 | L-22 | Refresh token in the response body instead of the cookie | Only if the frontend and API stop sharing a site | plans/02 §19 #14, ADR-0012 |
 | L-23 | Re-evaluate `@nestjs/authentication` | It reaches 1.0, especially for MFA/OIDC (L-06) | plans/02 D1, ADR-0011 |
 | L-24 | Upgrade to Prisma 8 | Prisma 8 is GA with matching client and adapter | plans/00 §2, ADR-0001 |
+| L-35 | Make `npm run db:test:reset` work: it must also drop the `nest_outbox` schema, and re-apply the schema grants of `scripts/db/grants.sql` after Prisma recreates `public` (today the reset fails, and the runtime role then sees no table; manual steps in docs/database.md) | Next change to the database scripts, or when the test database must be reset again | docs/database.md "Test database" (found 2026-11-29, sub-phase 5.4) |
 | L-27 | Re-evaluate `@nestjs/authorization` (not adopted in Phase 4) | It reaches 1.0 **and** can defer deny-by-default to existing guards; or gains query scopes / a tenant hook; or we add GraphQL, WebSockets, MCP or agent transports | ADR-0014, plans/03 D10 |
 
 ## Verification gaps (recorded, never executed)
 
 | Id | Item | Source |
 |---|---|---|
-| L-25 | `docker compose run --rm migrate`, the GitHub Actions run and `npm run db:test:reset` were not executed when Phase 2 completed | plan.md §10 Phase 2 |
+| L-25 | `docker compose run --rm migrate` and the GitHub Actions run were not executed when Phase 2 completed (`npm run db:test:reset` was run on 2026-11-29 and fails: L-35) | plan.md §10 Phase 2 |
 | L-26 | GitHub Actions run with the Phase 3 variables; production build started with `NODE_ENV=production` against a TLS database; full sign-in flow in Docker with real data | plan.md §10 Phase 3 |

@@ -14,6 +14,12 @@ import { AuditService } from '../modules/audit/audit.service.js';
 import { AppointmentBookingService } from '../modules/appointments/booking/appointment-booking.service.js';
 import { SLOT_HOLDING_APPOINTMENT_FILTER } from '../modules/appointments/lifecycle/appointment.policy.js';
 import { AppointmentTransitionsService } from '../modules/appointments/lifecycle/appointment-transitions.service.js';
+import { EncounterDiagnosesService } from '../modules/encounters/diagnoses/encounter-diagnoses.service.js';
+import { EncounterDraftingService } from '../modules/encounters/drafting/encounter-drafting.service.js';
+import { EncounterAmendmentsService } from '../modules/encounters/lifecycle/encounter-amendments.service.js';
+import { EncounterSigningService } from '../modules/encounters/lifecycle/encounter-signing.service.js';
+import { EncounterStartService } from '../modules/encounters/starting/encounter-start.service.js';
+import { EncounterVitalSignsService } from '../modules/encounters/vital-signs/encounter-vital-signs.service.js';
 import type { CreatePatientDto } from '../modules/patients/dto/patient.dto.js';
 import type { CreatePractitionerProfileDto } from '../modules/practitioners/dto/practitioner.dto.js';
 import type {
@@ -44,6 +50,8 @@ export const DEV_SEED = {
   clinicAdminFullName: 'Ada Admin',
   doctorEmail: 'doctor@sunrise.test',
   doctorFullName: 'Dr. Dan Doctor',
+  nurseEmail: 'nurse@sunrise.test',
+  nurseFullName: 'Nina Nurse',
   platformAdminEmail: 'admin@doctayo.test',
   platformAdminFullName: 'Pat Platform',
   secondBranchName: 'Quezon City Annex',
@@ -289,7 +297,7 @@ export function assertDevelopmentOnly(env: string): void {
 
 /**
  * Creates (or completes) the development clinic: an active owner, a clinic
- * admin, a doctor and a receptionist, a second branch, and a platform admin
+ * admin, a doctor, a nurse and a receptionist, a second branch, and a platform admin
  * with no clinic (for the /admin screens). A second clinic with its own owner
  * is added too, plus one account that works in both (clinic admin in the
  * first, doctor in the second) so the clinic picker and switcher can be tried.
@@ -336,6 +344,11 @@ export async function seedDev(
       email: DEV_SEED.receptionistEmail,
       fullName: DEV_SEED.receptionistFullName,
       roleKey: 'receptionist',
+    },
+    {
+      email: DEV_SEED.nurseEmail,
+      fullName: DEV_SEED.nurseFullName,
+      roleKey: 'nurse',
     },
   ]) {
     await ensureActiveStaffMember(prisma, {
@@ -466,10 +479,20 @@ export async function seedDev(
     appointments: DEV_SEED_APPOINTMENTS.lakeside,
   });
 
+  await ensureSampleEncounters(app, {
+    tenantId,
+    nurseEmail: DEV_SEED.nurseEmail,
+    doctorEmail: DEV_SEED.doctorEmail,
+  });
+
   return { created, tenantId };
 }
 
-/** Runs `action` as a member of the clinic, inside a request context like an HTTP request would have. */
+/**
+ * Runs `action` as a member of the clinic, inside a request context like an
+ * HTTP request would have (with the member's permissions, which some services
+ * read for field-level rules).
+ */
 async function runAsMember<T>(
   prisma: PrismaService,
   { tenantId, email }: { tenantId: string; email: string },
@@ -477,10 +500,29 @@ async function runAsMember<T>(
 ): Promise<T> {
   const member = await prisma.tenantMembership.findFirstOrThrow({
     where: { tenantId, user: { email } },
-    select: { id: true, userId: true },
+    select: {
+      id: true,
+      userId: true,
+      roles: {
+        select: {
+          role: {
+            select: {
+              permissions: {
+                select: { permission: { select: { key: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
   });
+  const permissions = new Set(
+    member.roles.flatMap(({ role }) =>
+      role.permissions.map(({ permission }) => permission.key),
+    ),
+  );
   return RequestContext.run(
-    { tenantId, userId: member.userId, membershipId: member.id },
+    { tenantId, userId: member.userId, membershipId: member.id, permissions },
     action,
   );
 }
@@ -727,6 +769,146 @@ async function ensureSampleAppointments(
         }
       }
     }
+  });
+}
+
+/**
+ * A consultation day (sub-phase 5.4) at Sunrise's main branch: the nurse's
+ * intake for today's walk-in, left as a draft, and a signed, amended
+ * consultation for today's checked-in appointment (which completes it). Only
+ * when today's walk-in has no consultation yet, so running again the same day
+ * adds nothing. The texts are invented.
+ */
+async function ensureSampleEncounters(
+  app: INestApplicationContext,
+  {
+    tenantId,
+    nurseEmail,
+    doctorEmail,
+  }: { tenantId: string; nurseEmail: string; doctorEmail: string },
+): Promise<void> {
+  const prisma = app.get(PrismaService);
+  const branch = await prisma.branch.findUniqueOrThrow({
+    where: { tenantId_name: { tenantId, name: 'Main' } },
+    select: {
+      id: true,
+      timezone: true,
+      tenant: { select: { timezone: true } },
+    },
+  });
+  const timeZone = branch.timezone ?? branch.tenant.timezone;
+  const today = getBranchDayInterval({
+    date: getBranchDate({ instant: new Date(), timeZone }),
+    timeZone,
+  });
+  const doctor = await prisma.tenantMembership.findFirstOrThrow({
+    where: { tenantId, user: { email: doctorEmail } },
+    select: { id: true },
+  });
+  const todaysVisit = (kind: 'walk_in' | 'scheduled') =>
+    prisma.appointment.findFirst({
+      where: {
+        tenantId,
+        branchId: branch.id,
+        practitionerMembershipId: doctor.id,
+        kind,
+        status: 'checked_in',
+        startsAt: { gte: today.startsAt, lt: today.endsAt },
+      },
+      select: {
+        id: true,
+        patientId: true,
+        encounters: { select: { id: true } },
+      },
+    });
+  const walkIn = await todaysVisit('walk_in');
+  if (!walkIn || walkIn.encounters.length > 0) return;
+  const checkedIn = await todaysVisit('scheduled');
+
+  const starting = app.get(EncounterStartService);
+  const drafting = app.get(EncounterDraftingService);
+  const vitalSigns = app.get(EncounterVitalSignsService);
+  const startFor = (visit: { id: string; patientId: string }) =>
+    starting.startEncounter({
+      patientId: visit.patientId,
+      branchId: branch.id,
+      practitionerMembershipId: doctor.id,
+      appointmentId: visit.id,
+    });
+
+  const intakes = await runAsMember(
+    prisma,
+    { tenantId, email: nurseEmail },
+    async () => {
+      const walkInEncounter = await startFor(walkIn);
+      const withComplaint = await drafting.saveEncounterDraft({
+        encounterId: walkInEncounter.id,
+        dto: {
+          version: walkInEncounter.version,
+          chiefComplaint: 'Fever and sore throat since yesterday',
+        },
+      });
+      await vitalSigns.recordVitalSigns({
+        encounterId: withComplaint.id,
+        dto: {
+          temperatureC: 38.4,
+          heartRateBpm: 96,
+          systolicMmhg: 118,
+          diastolicMmhg: 76,
+        },
+      });
+      if (!checkedIn || checkedIn.encounters.length > 0) return undefined;
+      const consultation = await startFor(checkedIn);
+      const withIntake = await drafting.saveEncounterDraft({
+        encounterId: consultation.id,
+        dto: {
+          version: consultation.version,
+          chiefComplaint: 'Cough for one week',
+        },
+      });
+      return vitalSigns.recordVitalSigns({
+        encounterId: withIntake.id,
+        dto: { temperatureC: 37.1, weightKg: 18.5, heightCm: 112 },
+      });
+    },
+  );
+  if (!intakes) return;
+
+  await runAsMember(prisma, { tenantId, email: doctorEmail }, async () => {
+    const diagnoses = app.get(EncounterDiagnosesService);
+    const noted = await drafting.saveEncounterDraft({
+      encounterId: intakes.id,
+      dto: {
+        version: intakes.version,
+        subjective: 'Dry cough for one week, worse at night. No fever at home.',
+        objective: 'Alert, not in distress. Clear breath sounds, no wheezing.',
+        assessment: 'Acute upper respiratory infection.',
+        plan: 'Fluids, rest, honey for the cough. Return if fever or difficulty breathing.',
+      },
+    });
+    await diagnoses.addDiagnosis({
+      encounterId: noted.id,
+      dto: {
+        description: 'Acute upper respiratory infection',
+        icd10Code: 'J06.9',
+        isPrimary: true,
+      },
+    });
+    const diagnosed = await diagnoses.addDiagnosis({
+      encounterId: noted.id,
+      dto: { description: 'Allergic rhinitis, to be ruled out' },
+    });
+    await app.get(EncounterSigningService).signEncounter({
+      encounterId: diagnosed.id,
+      dto: { version: diagnosed.version },
+    });
+    await app.get(EncounterAmendmentsService).amendEncounter({
+      encounterId: diagnosed.id,
+      dto: {
+        text: 'The mother adds that the cough started after a cold two weeks ago.',
+        reason: 'Additional history from the parent',
+      },
+    });
   });
 }
 

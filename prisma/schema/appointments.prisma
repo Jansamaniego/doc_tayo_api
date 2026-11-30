@@ -54,6 +54,7 @@ model Appointment {
   service            Service?         @relation(fields: [tenantId, serviceId], references: [tenantId, id], onDelete: Restrict)
   createdByMember    TenantMembership @relation("AppointmentCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
   updatedByMember    TenantMembership @relation("AppointmentUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  encounters         Encounter[]
 
   @@unique([tenantId, id])
   @@index([tenantId, branchId, startsAt])

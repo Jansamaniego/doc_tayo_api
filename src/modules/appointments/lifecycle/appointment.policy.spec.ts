@@ -44,7 +44,21 @@ const cancel = (status: AppointmentStatus) => () =>
     transition: { action: 'cancel' },
   });
 
+const complete = (status: AppointmentStatus) => () =>
+  assertTransitionAllowed({
+    appointment: { status, startsAt: STARTS_AT },
+    transition: { action: 'complete' },
+  });
+
 describe('appointment policy: transitions (plans/04-appointments §6)', () => {
+  it.each(ALL_STATUSES)(
+    'complete (signing the consultation, plans/04-encounters §7.3) from %s',
+    (status) => {
+      if (status === 'checked_in') expect(complete(status)).not.toThrow();
+      else expectConflict(complete(status));
+    },
+  );
+
   it.each(ALL_STATUSES)('check-in from %s', (status) => {
     const action = checkIn(status, '2026-12-07T00:00:00Z');
     if (status === 'scheduled') expect(action).not.toThrow();

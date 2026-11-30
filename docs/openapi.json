@@ -2937,6 +2937,1245 @@
         ]
       }
     },
+    "/api/v1/encounters": {
+      "get": {
+        "description": "Send at least one of `appointmentId`, `practitionerMembershipId`, `status`. The rows hold no clinical text and this read is not logged. Newest first.",
+        "operationId": "EncountersController_list_v1",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "appointmentId",
+            "required": false,
+            "in": "query",
+            "description": "The consultation of this appointment.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "practitionerMembershipId",
+            "required": false,
+            "in": "query",
+            "description": "A practitioner's consultations (with `status=draft`: unsigned ones).",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "finalized",
+                "voided"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterSummaryListEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (medical records are for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Find consultations: an appointment's, or a practitioner's (e.g. unsigned drafts)",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "description": "For a checked-in appointment (or walk-in) of this patient at this branch, or without an appointment. One consultation per appointment unless the first was voided. Send an `Idempotency-Key` so a double tap does not start two.",
+        "operationId": "EncountersController_start_v1",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional unique value (a UUID is ideal, 1 to 255 printable ASCII characters). Send the same key when retrying this request after a timeout or a double tap: it is carried out once and the first answer is repeated for 24 hours. The same key with a different body is refused (422 IDEMPOTENCY_KEY_REUSED); while the first request is still running a retry is refused (409 IDEMPOTENCY_KEY_IN_USE, see Retry-After). Only successful requests are remembered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEncounterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (medical records are for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: unknown or another clinic's patient, branch, practitioner or appointment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT (the appointment is not checked in, is another visit, or already has a consultation); IDEMPOTENCY_KEY_IN_USE.\n\nIDEMPOTENCY_KEY_IN_USE: the first request with this key is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "NOT_A_PRACTITIONER or IDEMPOTENCY_KEY_REUSED.\n\nIDEMPOTENCY_KEY_REUSED: this key was already used with a different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start a consultation",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}": {
+      "get": {
+        "description": "Notes, vital signs, diagnoses and amendments, in any status. Every read is logged with who read it; if it cannot be logged the read fails.",
+        "operationId": "EncountersController_get_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (medical records are for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when the read could not be logged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The whole consultation record",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "description": "Only the fields sent change; send `version` every time and keep the one in the answer. The chief complaint needs `encounters.intake`; the four SOAP notes and handing over to another practitioner also need `encounters.document` (403 FORBIDDEN otherwise). A save that changes nothing keeps the version.",
+        "operationId": "EncountersController_save_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEncounterDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (medical records are for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RECORD_FINALIZED: signed or voided, stop saving. VERSION_CONFLICT: saved elsewhere first; reload and merge.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "NOT_A_PRACTITIONER.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save the draft (autosave)",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}/sign": {
+      "post": {
+        "description": "Only its own practitioner, with an assessment or a diagnosis. Completes a checked-in appointment. Irreversible: afterwards only amendments can be added.",
+        "operationId": "EncountersController_sign_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncounterVersionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (medical records are for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT: changed since you read it (reload and check what you sign). CONFLICT: not a draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ENCOUNTER_INCOMPLETE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Sign the consultation",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}/amendments": {
+      "post": {
+        "description": "A correction or addition shown beside the record, which itself never changes. Permanent: send an `Idempotency-Key`.",
+        "operationId": "EncountersController_amend_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional unique value (a UUID is ideal, 1 to 255 printable ASCII characters). Send the same key when retrying this request after a timeout or a double tap: it is carried out once and the first answer is repeated for 24 hours. The same key with a different body is refused (422 IDEMPOTENCY_KEY_REUSED); while the first request is still running a retry is refused (409 IDEMPOTENCY_KEY_IN_USE, see Retry-After). Only successful requests are remembered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AmendEncounterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (medical records are for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: not signed. IDEMPOTENCY_KEY_IN_USE.\n\nIDEMPOTENCY_KEY_IN_USE: the first request with this key is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_REUSED: this key was already used with a different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Add an amendment to a signed consultation",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}/void": {
+      "post": {
+        "description": "With a reason; never deleted. The appointment stays checked in, so a new consultation can be started for it.",
+        "operationId": "EncountersController_void_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidEncounterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (medical records are for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT; CONFLICT: not a draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Void a draft started by mistake",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}/vital-signs": {
+      "post": {
+        "description": "At least one measurement; systolic and diastolic together. Only while a draft. Answers with the whole consultation; its `version` has moved on. Send an `Idempotency-Key`.",
+        "operationId": "EncounterVitalSignsController_record_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional unique value (a UUID is ideal, 1 to 255 printable ASCII characters). Send the same key when retrying this request after a timeout or a double tap: it is carried out once and the first answer is repeated for 24 hours. The same key with a different body is refused (422 IDEMPOTENCY_KEY_REUSED); while the first request is still running a retry is refused (409 IDEMPOTENCY_KEY_IN_USE, see Retry-After). Only successful requests are remembered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordVitalSignsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RECORD_FINALIZED: the consultation is signed or voided; stop saving and reload. CONFLICT: a list is full (20).\n\nIDEMPOTENCY_KEY_IN_USE: the first request with this key is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_REUSED: this key was already used with a different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Record a set of vital signs",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}/vital-signs/{vitalSignsId}": {
+      "delete": {
+        "description": "Only while a draft. Answers with the whole consultation; its `version` has moved on.",
+        "operationId": "EncounterVitalSignsController_remove_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "vitalSignsId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RECORD_FINALIZED: the consultation is signed or voided; stop saving and reload. CONFLICT: a list is full (20).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove a mistyped set of vital signs",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}/diagnoses": {
+      "post": {
+        "description": "ICD-10 coded where known. Only while a draft. Answers with the whole consultation; its `version` has moved on.",
+        "operationId": "EncounterDiagnosesController_add_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddDiagnosisDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RECORD_FINALIZED: the consultation is signed or voided; stop saving and reload. CONFLICT: a list is full (20).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Add a diagnosis",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}/diagnoses/{diagnosisId}": {
+      "patch": {
+        "description": "Only while a draft. Answers with the whole consultation; its `version` has moved on.",
+        "operationId": "EncounterDiagnosesController_change_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "diagnosisId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDiagnosisDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RECORD_FINALIZED: the consultation is signed or voided; stop saving and reload. CONFLICT: a list is full (20).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Change a diagnosis",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "description": "Only while a draft. Answers with the whole consultation; its `version` has moved on.",
+        "operationId": "EncounterDiagnosesController_remove_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "diagnosisId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RECORD_FINALIZED: the consultation is signed or voided; stop saving and reload. CONFLICT: a list is full (20).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove a diagnosis",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/encounters": {
+      "get": {
+        "description": "Newest first, with the chief complaint and every diagnosis. Voided consultations only with `includeVoided=true`. Also for an archived patient. Every read is logged; if it cannot be logged the read fails.",
+        "operationId": "PatientEncountersController_list_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "includeVoided",
+            "required": false,
+            "in": "query",
+            "description": "Also list consultations voided as started by mistake.",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterHistoryListEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (medical records are for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's patient).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when the read could not be logged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A patient's consultation history",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "operationId": "MeController_get_v1",
@@ -6569,6 +7808,773 @@
           "reason"
         ]
       },
+      "EncounterSummaryPatientResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "patientNumber": {
+            "type": "string",
+            "example": "P-000123"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "patientNumber",
+          "firstName",
+          "lastName"
+        ]
+      },
+      "EncounterPractitionerResponse": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string",
+            "example": "Dra. Ana Cruz, MD"
+          }
+        },
+        "required": [
+          "membershipId",
+          "profileId",
+          "displayName"
+        ]
+      },
+      "EncounterSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "finalized",
+              "voided"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "appointmentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "patient": {
+            "$ref": "#/components/schemas/EncounterSummaryPatientResponse"
+          },
+          "practitioner": {
+            "$ref": "#/components/schemas/EncounterPractitionerResponse"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "startedAt",
+          "appointmentId",
+          "patient",
+          "practitioner"
+        ]
+      },
+      "EncounterSummaryListEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EncounterSummaryResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMetaResponse"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "StartEncounterDto": {
+        "type": "object",
+        "properties": {
+          "patientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "practitionerMembershipId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The doctor who will sign: a member with an active practitioner profile. May differ from the appointment’s."
+          },
+          "appointmentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The checked-in appointment (or walk-in) this consultation is for. Optional: a patient may be seen without one."
+          }
+        },
+        "required": [
+          "patientId",
+          "branchId",
+          "practitionerMembershipId"
+        ]
+      },
+      "EncounterMemberResponse": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "membershipId",
+          "fullName"
+        ]
+      },
+      "EncounterPatientResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "patientNumber": {
+            "type": "string",
+            "example": "P-000123"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string",
+            "enum": [
+              "female",
+              "male",
+              "unknown"
+            ]
+          },
+          "birthDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "1990-05-17",
+            "description": "A date, never a time."
+          }
+        },
+        "required": [
+          "id",
+          "patientNumber",
+          "firstName",
+          "lastName",
+          "sex",
+          "birthDate"
+        ]
+      },
+      "VitalSignsResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "measuredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "systolicMmhg": {
+            "type": "number",
+            "nullable": true
+          },
+          "diastolicMmhg": {
+            "type": "number",
+            "nullable": true
+          },
+          "heartRateBpm": {
+            "type": "number",
+            "nullable": true
+          },
+          "respiratoryRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "Breaths per minute."
+          },
+          "temperatureC": {
+            "type": "number",
+            "nullable": true
+          },
+          "oxygenSaturationPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "weightKg": {
+            "type": "number",
+            "nullable": true
+          },
+          "heightCm": {
+            "type": "number",
+            "nullable": true
+          },
+          "bmi": {
+            "type": "number",
+            "nullable": true,
+            "description": "kg/m², one decimal; computed when the set has weight and height."
+          },
+          "recordedBy": {
+            "$ref": "#/components/schemas/EncounterMemberResponse"
+          }
+        },
+        "required": [
+          "id",
+          "measuredAt",
+          "systolicMmhg",
+          "diastolicMmhg",
+          "heartRateBpm",
+          "respiratoryRate",
+          "temperatureC",
+          "oxygenSaturationPct",
+          "weightKg",
+          "heightCm",
+          "bmi",
+          "recordedBy"
+        ]
+      },
+      "DiagnosisResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "icd10Code": {
+            "type": "string",
+            "nullable": true,
+            "example": "J06.9"
+          },
+          "description": {
+            "type": "string"
+          },
+          "isPrimary": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "icd10Code",
+          "description",
+          "isPrimary"
+        ]
+      },
+      "AmendmentResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "author": {
+            "$ref": "#/components/schemas/EncounterMemberResponse"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "reason",
+          "author",
+          "createdAt"
+        ]
+      },
+      "EncounterResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "finalized",
+              "voided"
+            ]
+          },
+          "branchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "appointmentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "patient": {
+            "$ref": "#/components/schemas/EncounterPatientResponse"
+          },
+          "practitioner": {
+            "$ref": "#/components/schemas/EncounterPractitionerResponse"
+          },
+          "chiefComplaint": {
+            "type": "string",
+            "nullable": true
+          },
+          "subjective": {
+            "type": "string",
+            "nullable": true
+          },
+          "objective": {
+            "type": "string",
+            "nullable": true
+          },
+          "assessment": {
+            "type": "string",
+            "nullable": true
+          },
+          "plan": {
+            "type": "string",
+            "nullable": true
+          },
+          "vitalSigns": {
+            "description": "Oldest measurement first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VitalSignsResponse"
+            }
+          },
+          "diagnoses": {
+            "description": "The primary first, then in the order added.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosisResponse"
+            }
+          },
+          "amendments": {
+            "description": "Oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AmendmentResponse"
+            }
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finalizedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "finalizedBy": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EncounterMemberResponse"
+              }
+            ]
+          },
+          "voidedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "voidReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "number",
+            "description": "Send it back with every save, sign and void. Adding or removing vital signs or diagnoses moves it on too."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "branchId",
+          "appointmentId",
+          "patient",
+          "practitioner",
+          "chiefComplaint",
+          "subjective",
+          "objective",
+          "assessment",
+          "plan",
+          "vitalSigns",
+          "diagnoses",
+          "amendments",
+          "startedAt",
+          "finalizedAt",
+          "finalizedBy",
+          "voidedAt",
+          "voidReason",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "EncounterEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EncounterResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "SaveEncounterDraftDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "minimum": 1,
+            "description": "The version you read. A stale one is 409 VERSION_CONFLICT."
+          },
+          "chiefComplaint": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000,
+            "description": "Why the patient came, in their words. Saved as typed; blank becomes `null`."
+          },
+          "subjective": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20000,
+            "description": "Saved as typed; blank text becomes `null`. Needs `encounters.document`."
+          },
+          "objective": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20000,
+            "description": "Saved as typed; blank text becomes `null`. Needs `encounters.document`."
+          },
+          "assessment": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20000,
+            "description": "Saved as typed; blank text becomes `null`. Needs `encounters.document`."
+          },
+          "plan": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20000,
+            "description": "Saved as typed; blank text becomes `null`. Needs `encounters.document`."
+          },
+          "practitionerMembershipId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Hand the consultation to another practitioner (they will sign it). Needs `encounters.document`."
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "EncounterVersionDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "minimum": 1,
+            "description": "The version you read. A stale one is 409 VERSION_CONFLICT."
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "AmendEncounterDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 5000,
+            "description": "The correction or addition, shown beside the signed record."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Patient corrected the history"
+          }
+        },
+        "required": [
+          "text",
+          "reason"
+        ]
+      },
+      "VoidEncounterDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "minimum": 1,
+            "description": "The version you read. A stale one is 409 VERSION_CONFLICT."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Started for the wrong patient"
+          }
+        },
+        "required": [
+          "version",
+          "reason"
+        ]
+      },
+      "RecordVitalSignsDto": {
+        "type": "object",
+        "properties": {
+          "measuredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was measured; default now. With a zone; not in the future, at most 24 hours before the consultation started."
+          },
+          "systolicMmhg": {
+            "type": "integer",
+            "minimum": 40,
+            "maximum": 300
+          },
+          "diastolicMmhg": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 200
+          },
+          "heartRateBpm": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 250
+          },
+          "respiratoryRate": {
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 80,
+            "description": "Breaths per minute."
+          },
+          "temperatureC": {
+            "type": "number",
+            "minimum": 30,
+            "maximum": 45,
+            "description": "Degrees Celsius, at most one decimal."
+          },
+          "oxygenSaturationPct": {
+            "type": "integer",
+            "minimum": 50,
+            "maximum": 100
+          },
+          "weightKg": {
+            "type": "number",
+            "minimum": 0.3,
+            "maximum": 400,
+            "description": "Kilograms, at most two decimals."
+          },
+          "heightCm": {
+            "type": "number",
+            "minimum": 20,
+            "maximum": 260,
+            "description": "Centimetres, at most one decimal."
+          }
+        }
+      },
+      "AddDiagnosisDto": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Acute upper respiratory infection"
+          },
+          "icd10Code": {
+            "type": "string",
+            "nullable": true,
+            "example": "J06.9",
+            "description": "Optional until the ICD-10 lookup arrives (5.5); checked for format only. Sent in any case, stored in capitals."
+          },
+          "isPrimary": {
+            "type": "boolean",
+            "default": false,
+            "description": "At most one primary: marking this one moves the flag from the current primary."
+          }
+        },
+        "required": [
+          "description"
+        ]
+      },
+      "ChangeDiagnosisDto": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "icd10Code": {
+            "type": "string",
+            "nullable": true,
+            "example": "J06.9",
+            "description": "Optional until the ICD-10 lookup arrives (5.5); checked for format only. Sent in any case, stored in capitals."
+          },
+          "isPrimary": {
+            "type": "boolean",
+            "description": "Marking it primary moves the flag from the current primary."
+          }
+        }
+      },
+      "EncounterHistoryBranchResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "EncounterHistoryDiagnosisResponse": {
+        "type": "object",
+        "properties": {
+          "icd10Code": {
+            "type": "string",
+            "nullable": true,
+            "example": "J06.9"
+          },
+          "description": {
+            "type": "string"
+          },
+          "isPrimary": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "icd10Code",
+          "description",
+          "isPrimary"
+        ]
+      },
+      "EncounterHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "finalized",
+              "voided"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finalizedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "branch": {
+            "$ref": "#/components/schemas/EncounterHistoryBranchResponse"
+          },
+          "practitioner": {
+            "$ref": "#/components/schemas/EncounterPractitionerResponse"
+          },
+          "chiefComplaint": {
+            "type": "string",
+            "nullable": true
+          },
+          "diagnoses": {
+            "description": "Every diagnosis, the primary first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EncounterHistoryDiagnosisResponse"
+            }
+          },
+          "amendmentCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "startedAt",
+          "finalizedAt",
+          "branch",
+          "practitioner",
+          "chiefComplaint",
+          "diagnoses",
+          "amendmentCount"
+        ]
+      },
+      "EncounterHistoryListEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EncounterHistoryResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMetaResponse"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
       "MeProfileData": {
         "type": "object",
         "properties": {
@@ -7533,6 +9539,9 @@
           "APPOINTMENT_OVERLAP",
           "PATIENT_ARCHIVED",
           "NOT_A_PRACTITIONER",
+          "RECORD_FINALIZED",
+          "NOT_ENCOUNTER_PRACTITIONER",
+          "ENCOUNTER_INCOMPLETE",
           "CONFLICT",
           "METHOD_NOT_ALLOWED",
           "RATE_LIMITED"

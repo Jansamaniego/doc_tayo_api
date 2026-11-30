@@ -71,9 +71,17 @@ Every non-2xx response uses one shape:
 | `PATIENT_ARCHIVED` | 409 | This patient record is archived. Restore it before booking a visit. |
 | `NOT_A_PRACTITIONER` | 422 | This staff member cannot be booked for appointments. |
 
+**Phase 5.4 codes (consultations).** `RECORD_FINALIZED`: a change to a consultation that is signed or voided, or to its vital signs or diagnoses (the database refuses it too); stop saving, reload, and add an amendment if something must be corrected. `NOT_ENCOUNTER_PRACTITIONER`: signing a consultation whose doctor is someone else. `ENCOUNTER_INCOMPLETE`: signing without an assessment or a diagnosis. Signing, voiding or amending from a status that does not allow it is `CONFLICT`, as is a second consultation for the same appointment.
+
+| Code | HTTP | Default message |
+|---|---|---|
+| `RECORD_FINALIZED` | 409 | This consultation is signed or voided and can no longer change. Add an amendment instead. |
+| `NOT_ENCOUNTER_PRACTITIONER` | 403 | Only the doctor of this consultation can sign it. |
+| `ENCOUNTER_INCOMPLETE` | 422 | Add an assessment or a diagnosis before signing. |
+
 ## Reserved codes
 
-Cataloged so the contract is stable. `CONFLICT` is produced by `TenantLifecycleService` (invalid tenant status transition), by invitations (inviting someone who is already a member; resending an accepted or revoked invitation) and by appointments (a transition or reschedule the current status does not allow). `METHOD_NOT_ALLOWED` is only mapped from framework 405 exceptions (`to-api-error.ts`). `RATE_LIMITED` comes from the throttler (mapped from its 429) and from account lockout (a `DomainError`); both send a `Retry-After` header. `UNAUTHENTICATED` and `FORBIDDEN` are active since Phase 2.
+Cataloged so the contract is stable. `CONFLICT` is produced by `TenantLifecycleService` (invalid tenant status transition), by invitations (inviting someone who is already a member; resending an accepted or revoked invitation) by appointments (a transition or reschedule the current status does not allow) and by consultations (sign, void or amend from the wrong status; a second consultation for one appointment; a full list of vital signs or diagnoses). `METHOD_NOT_ALLOWED` is only mapped from framework 405 exceptions (`to-api-error.ts`). `RATE_LIMITED` comes from the throttler (mapped from its 429) and from account lockout (a `DomainError`); both send a `Retry-After` header. `UNAUTHENTICATED` and `FORBIDDEN` are active since Phase 2.
 
 | Code | HTTP | Default message |
 |---|---|---|

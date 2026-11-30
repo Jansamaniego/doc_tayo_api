@@ -37,6 +37,7 @@ const NO_STORE_PATH_PREFIXES = [
   `/${API_PREFIX}/v1/patients`,
   `/${API_PREFIX}/v1/directory`,
   `/${API_PREFIX}/v1/appointments`,
+  `/${API_PREFIX}/v1/encounters`,
 ];
 
 /**
@@ -111,8 +112,8 @@ export function applyAppSetup(app: NestExpressApplication): void {
 
   // Responses that carry or reveal credentials or patient data must never be
   // cached by the browser or a proxy: every sign-in endpoint, the signed-in
-  // user's account, the patient routes, the staff directory and appointments
-  // (plans/04 §8; later: encounters).
+  // user's account, the patient routes (a patient's consultation history
+  // included), the staff directory, appointments and consultations (plans/04 §8).
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (NO_STORE_PATH_PREFIXES.some((prefix) => req.path.startsWith(prefix))) {
       res.setHeader('Cache-Control', 'no-store');

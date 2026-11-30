@@ -1,6 +1,6 @@
 # Appointments: frontend integration guide (backend sub-phase 5.3)
 
-For the people (or AI agent) building the DocTayo web app's appointment screens (frontend Phase 7, after the practitioner screens of 7.0–7.4). Read [frontend-integration.md](frontend-integration.md) first for sign-in, tokens, clinic selection, errors and conventions, and the "Rules that apply to every clinical request" in [clinical-integration.md](clinical-integration.md). **The exact request and response shapes are in [openapi.json](openapi.json)** (tag `appointments`; 69 operations in total). This guide covers what that file cannot say: which call each screen makes, the rules behind each answer, and what to show for each error.
+For the people (or AI agent) building the DocTayo web app's appointment screens (frontend Phase 9, after the practitioner screens of Phase 7). Read [frontend-integration.md](frontend-integration.md) first for sign-in, tokens, clinic selection, errors and conventions, and the "Rules that apply to every clinical request" in [clinical-integration.md](clinical-integration.md). **The exact request and response shapes are in [openapi.json](openapi.json)** (tag `appointments`; 69 operations in total). This guide covers what that file cannot say: which call each screen makes, the rules behind each answer, and what to show for each error.
 
 Paths below leave out the `/api/v1` prefix.
 
@@ -257,11 +257,11 @@ The API messages say "doctor"; if the screens say "practitioner" (frontend decis
 
 | Time | Patient | Kind | Status | Service, reason |
 |---|---|---|---|---|
-| 08:45 | Lourdes Navarro | walk-in | `checked_in` | — |
+| 08:45 | Lourdes Navarro | walk-in | `checked_in` (with a draft consultation) | — |
 | 09:00 | Juan Dela Cruz | scheduled | `scheduled` | reason "Annual check-up" |
 | 09:30 | Maria Santos | scheduled | `scheduled` | — |
 | 10:30 | José Peña | scheduled (15 min) | `scheduled` | Follow-up, "Follow-up on lab results" |
-| 11:00 | Angela Reyes | scheduled | `checked_in` | — |
+| 11:00 | Angela Reyes | scheduled | `completed` (checked in, then its seeded consultation was signed; [consultations-integration.md](consultations-integration.md)) | — |
 | 11:30 | Pedro Bautista | scheduled | `cancelled` | cancel reason "The patient called to cancel" |
 | 14:00 **tomorrow** | Maria Theresa Santos | scheduled | `scheduled` | — |
 

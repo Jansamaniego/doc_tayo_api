@@ -62,6 +62,25 @@ const EXPECTED: Record<string, string[]> = {
   'POST appointments/:appointmentId/cancel': ['appointments.manage'],
   'POST appointments/:appointmentId/no-show': ['appointments.manage'],
   'GET patients/:patientId/appointments': ['appointments.read'],
+  'GET encounters': ['encounters.read'],
+  'POST encounters': ['encounters.intake'],
+  'GET encounters/:encounterId': ['encounters.read'],
+  'PATCH encounters/:encounterId': ['encounters.intake'],
+  'POST encounters/:encounterId/vital-signs': ['encounters.intake'],
+  'DELETE encounters/:encounterId/vital-signs/:vitalSignsId': [
+    'encounters.intake',
+  ],
+  'POST encounters/:encounterId/diagnoses': ['encounters.document'],
+  'PATCH encounters/:encounterId/diagnoses/:diagnosisId': [
+    'encounters.document',
+  ],
+  'DELETE encounters/:encounterId/diagnoses/:diagnosisId': [
+    'encounters.document',
+  ],
+  'POST encounters/:encounterId/sign': ['encounters.sign'],
+  'POST encounters/:encounterId/amendments': ['encounters.sign'],
+  'POST encounters/:encounterId/void': ['encounters.sign'],
+  'GET patients/:patientId/encounters': ['encounters.read'],
 };
 
 /**
@@ -129,7 +148,8 @@ describe('authorization matrix (real PostgreSQL)', () => {
     async ({ route, role, allowed }) => {
       const [method, path] = route.split(' ') as [string, string];
       const url = `${API}/${path.replace(/:[A-Za-z]+/g, MISSING)}`;
-      const verb = method.toLowerCase() as 'get' | 'post' | 'patch' | 'put';
+      const verb = method.toLowerCase() as
+        'get' | 'post' | 'patch' | 'put' | 'delete';
       const res = await request(app.getHttpServer())
         [verb](url)
         .set('Authorization', `Bearer ${tokens[role]}`)

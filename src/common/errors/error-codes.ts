@@ -152,6 +152,20 @@ export const ERROR_CODES = {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     message: 'This staff member cannot be booked for appointments.',
   },
+  // --- Added in Phase 5.4 (encounters, plans/04-encounters.md §10) ---
+  RECORD_FINALIZED: {
+    status: HttpStatus.CONFLICT,
+    message:
+      'This consultation is signed or voided and can no longer change. Add an amendment instead.',
+  },
+  NOT_ENCOUNTER_PRACTITIONER: {
+    status: HttpStatus.FORBIDDEN,
+    message: 'Only the doctor of this consultation can sign it.',
+  },
+  ENCOUNTER_INCOMPLETE: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message: 'Add an assessment or a diagnosis before signing.',
+  },
   // --- Reserved: cataloged now so the contract is stable; no producer yet ---
   CONFLICT: {
     status: HttpStatus.CONFLICT,

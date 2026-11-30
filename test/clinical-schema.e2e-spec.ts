@@ -786,4 +786,361 @@ describe('clinical schema foundations (real PostgreSQL)', () => {
       ).rejects.toThrow(/permission denied|42501/i);
     });
   });
+  describe('encounters (sub-phase 5.4, plans/04-encounters.md §4)', () => {
+    async function clinicWithEncounterParts(slug: string) {
+      const email = `${slug}@example.com`;
+      const clinic = await seedClinic(owner, slug, [
+        { email, roles: ['doctor'] },
+      ]);
+      const membershipId = clinic.members[email]!.membershipId;
+      const patient = await owner.patient.create({
+        data: {
+          tenantId: clinic.tenantId,
+          patientNumber: 'P-000001',
+          firstName: 'A',
+          lastName: 'B',
+          createdByMembershipId: membershipId,
+          updatedByMembershipId: membershipId,
+        },
+      });
+      const appointment = await owner.appointment.create({
+        data: {
+          tenantId: clinic.tenantId,
+          branchId: clinic.branchId,
+          patientId: patient.id,
+          practitionerMembershipId: membershipId,
+          kind: 'walk_in',
+          status: 'checked_in',
+          checkedInAt: new Date('2026-12-07T01:00:00Z'),
+          startsAt: new Date('2026-12-07T01:00:00Z'),
+          endsAt: new Date('2026-12-07T01:30:00Z'),
+          createdByMembershipId: membershipId,
+          updatedByMembershipId: membershipId,
+        },
+      });
+      return {
+        tenantId: clinic.tenantId,
+        branchId: clinic.branchId,
+        membershipId,
+        patientId: patient.id,
+        appointmentId: appointment.id,
+      };
+    }
+    type Parts = Awaited<ReturnType<typeof clinicWithEncounterParts>>;
+    interface EncounterRow extends Parts {
+      status?: string;
+      chiefComplaint?: string | null;
+      subjective?: string | null;
+      finalizedAt?: string | null;
+      finalizedBy?: string | null;
+      voidedAt?: string | null;
+      voidReason?: string | null;
+      version?: number;
+      withAppointment?: boolean;
+    }
+    const NOON = '2026-12-07T04:00:00Z';
+    const insertEncounter = async (
+      client: PrismaClient,
+      row: EncounterRow,
+    ): Promise<string> => {
+      const inserted = await client.$queryRawUnsafe<{ id: string }[]>(
+        `INSERT INTO encounters (id, tenant_id, patient_id, branch_id, practitioner_membership_id, appointment_id,
+           status, chief_complaint, subjective, started_at, finalized_at, finalized_by_membership_id,
+           voided_at, void_reason, version, created_by_membership_id, updated_by_membership_id, updated_at)
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
+           $6::encounter_status, $7, $8, '2026-12-07T01:00:00Z', $9::timestamptz, $10::uuid,
+           $11::timestamptz, $12, $13, $4::uuid, $4::uuid, now())
+         RETURNING id`,
+        row.tenantId,
+        row.patientId,
+        row.branchId,
+        row.membershipId,
+        row.withAppointment === false ? null : row.appointmentId,
+        row.status ?? 'draft',
+        row.chiefComplaint ?? null,
+        row.subjective ?? null,
+        row.finalizedAt ?? null,
+        row.finalizedBy ?? null,
+        row.voidedAt ?? null,
+        row.voidReason ?? null,
+        row.version ?? 1,
+      );
+      return inserted[0]!.id;
+    };
+    const signedRow = (parts: Parts): EncounterRow => ({
+      ...parts,
+      status: 'finalized',
+      finalizedAt: NOON,
+      finalizedBy: parts.membershipId,
+    });
+    const insertVitalSigns = (
+      client: PrismaClient,
+      parts: Parts,
+      encounterId: string,
+      columns: Record<string, number | null> = { heart_rate_bpm: 70 },
+    ) => {
+      const names = Object.keys(columns);
+      return client.$executeRawUnsafe(
+        `INSERT INTO vital_signs (id, tenant_id, encounter_id, measured_at, recorded_by_membership_id, updated_at${names.map((name) => `, ${name}`).join('')})
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, '2026-12-07T01:00:00Z', $3::uuid, now()${names.map((_, index) => `, $${index + 4}`).join('')})`,
+        parts.tenantId,
+        encounterId,
+        parts.membershipId,
+        ...Object.values(columns),
+      );
+    };
+    const insertDiagnosis = (
+      client: PrismaClient,
+      parts: Parts,
+      encounterId: string,
+      {
+        description = 'Flu',
+        icd10Code = null,
+        isPrimary = false,
+      }: {
+        description?: string;
+        icd10Code?: string | null;
+        isPrimary?: boolean;
+      } = {},
+    ) =>
+      client.$executeRawUnsafe(
+        `INSERT INTO diagnoses (id, tenant_id, encounter_id, description, icd10_code, is_primary,
+           created_by_membership_id, updated_by_membership_id, updated_at)
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $6::uuid, now())`,
+        parts.tenantId,
+        encounterId,
+        description,
+        icd10Code,
+        isPrimary,
+        parts.membershipId,
+      );
+    const insertAmendment = (
+      client: PrismaClient,
+      parts: Parts,
+      encounterId: string,
+      {
+        text = 'Correction',
+        reason = 'Review',
+      }: { text?: string; reason?: string } = {},
+    ) =>
+      client.$executeRawUnsafe(
+        `INSERT INTO encounter_amendments (id, tenant_id, encounter_id, text, reason, author_membership_id)
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4, $5::uuid)`,
+        parts.tenantId,
+        encounterId,
+        text,
+        reason,
+        parts.membershipId,
+      );
+    const FINALIZED_REFUSAL = /not a draft|P0001/i;
+
+    it('composite foreign keys refuse another clinic’s patient, branch, member, appointment and encounter', async () => {
+      const a = await clinicWithEncounterParts('enc-a');
+      const b = await clinicWithEncounterParts('enc-b');
+      for (const foreign of [
+        { patientId: b.patientId },
+        { branchId: b.branchId },
+        { membershipId: b.membershipId },
+        { appointmentId: b.appointmentId },
+      ]) {
+        await expect(
+          insertEncounter(owner, { ...a, ...foreign }),
+          JSON.stringify(foreign),
+        ).rejects.toThrow(/foreign key|23503/i);
+      }
+      const foreignEncounterId = await insertEncounter(owner, b);
+      await expect(
+        insertVitalSigns(owner, a, foreignEncounterId),
+      ).rejects.toThrow(/foreign key|23503/i);
+      await expect(
+        insertDiagnosis(owner, a, foreignEncounterId),
+      ).rejects.toThrow(/foreign key|23503/i);
+    });
+
+    it('checks refuse impossible encounters', async () => {
+      const parts = await clinicWithEncounterParts('enc');
+      for (const bad of [
+        { status: 'finalized' },
+        { status: 'finalized', finalizedAt: NOON },
+        { finalizedAt: NOON, finalizedBy: parts.membershipId },
+        { status: 'voided', voidedAt: NOON },
+        { status: 'voided', voidedAt: NOON, voidReason: '  ' },
+        { voidedAt: NOON, voidReason: 'x' },
+        { chiefComplaint: '  ' },
+        { subjective: 'x'.repeat(20_001) },
+        { version: 0 },
+      ]) {
+        await expect(
+          insertEncounter(owner, { ...parts, withAppointment: false, ...bad }),
+          JSON.stringify(bad).slice(0, 80),
+        ).rejects.toThrow(/check|23514/i);
+      }
+      await insertEncounter(owner, {
+        ...signedRow(parts),
+        withAppointment: false,
+      });
+      await insertEncounter(owner, {
+        ...parts,
+        withAppointment: false,
+        status: 'voided',
+        voidedAt: NOON,
+        voidReason: 'Mistake',
+      });
+    });
+
+    it('checks refuse impossible vital signs, diagnoses and amendments', async () => {
+      const parts = await clinicWithEncounterParts('enc');
+      const encounterId = await insertEncounter(owner, parts);
+      for (const bad of [
+        { heart_rate_bpm: null },
+        { temperature_c: 45.1 },
+        { oxygen_saturation_pct: 101 },
+        { weight_kg: 0.2 },
+        { systolic_mmhg: 120 },
+        { systolic_mmhg: 80, diastolic_mmhg: 80 },
+      ] as Record<string, number | null>[]) {
+        await expect(
+          insertVitalSigns(owner, parts, encounterId, bad),
+          JSON.stringify(bad),
+        ).rejects.toThrow(/check|23514/i);
+      }
+      await insertVitalSigns(owner, parts, encounterId, {
+        systolic_mmhg: 300,
+        diastolic_mmhg: 200,
+        temperature_c: 45,
+      });
+      for (const bad of [
+        { description: ' ' },
+        { icd10Code: 'j06.9' },
+        { icd10Code: 'XYZ' },
+      ]) {
+        await expect(
+          insertDiagnosis(owner, parts, encounterId, bad),
+          JSON.stringify(bad),
+        ).rejects.toThrow(/check|23514/i);
+      }
+      await insertDiagnosis(owner, parts, encounterId, { icd10Code: 'J06.9' });
+      const signedId = await insertEncounter(owner, {
+        ...signedRow(parts),
+        withAppointment: false,
+      });
+      for (const bad of [{ text: ' ' }, { reason: '' }]) {
+        await expect(
+          insertAmendment(owner, parts, signedId, bad),
+        ).rejects.toThrow(/check|23514/i);
+      }
+    });
+
+    it('allows one primary diagnosis per encounter', async () => {
+      const parts = await clinicWithEncounterParts('enc');
+      const encounterId = await insertEncounter(owner, parts);
+      await insertDiagnosis(app, parts, encounterId, { isPrimary: true });
+      await insertDiagnosis(app, parts, encounterId, { description: 'Other' });
+      await expect(
+        insertDiagnosis(app, parts, encounterId, {
+          description: 'Third',
+          isPrimary: true,
+        }),
+      ).rejects.toThrow(/unique|23505/i);
+    });
+
+    it('allows a second consultation for an appointment only once the first is voided', async () => {
+      const parts = await clinicWithEncounterParts('enc');
+      const first = await insertEncounter(app, parts);
+      await expect(insertEncounter(app, parts)).rejects.toThrow(
+        /unique|23505/i,
+      );
+      await app.$executeRawUnsafe(
+        `UPDATE encounters SET status = 'voided', voided_at = now(), void_reason = 'x' WHERE id = $1::uuid`,
+        first,
+      );
+      await insertEncounter(app, parts);
+    });
+
+    it('the runtime role edits a draft and its children', async () => {
+      const parts = await clinicWithEncounterParts('enc');
+      const encounterId = await insertEncounter(app, parts);
+      await app.$executeRawUnsafe(
+        `UPDATE encounters SET subjective = 'x', version = version + 1 WHERE id = $1::uuid`,
+        encounterId,
+      );
+      await insertVitalSigns(app, parts, encounterId);
+      await insertDiagnosis(app, parts, encounterId);
+      await app.$executeRawUnsafe(`UPDATE diagnoses SET description = 'y'`);
+      await app.$executeRawUnsafe(`DELETE FROM vital_signs`);
+      await app.$executeRawUnsafe(`DELETE FROM diagnoses`);
+    });
+
+    it.each(['finalized', 'voided'])(
+      'the database refuses any change to a %s encounter and its children, even as raw SQL',
+      async (status) => {
+        const parts = await clinicWithEncounterParts('enc');
+        const encounterId = await insertEncounter(owner, parts);
+        await insertVitalSigns(owner, parts, encounterId);
+        await insertDiagnosis(owner, parts, encounterId);
+        await app.$executeRawUnsafe(
+          status === 'finalized'
+            ? `UPDATE encounters SET status = 'finalized', finalized_at = now(), finalized_by_membership_id = practitioner_membership_id WHERE id = $1::uuid`
+            : `UPDATE encounters SET status = 'voided', voided_at = now(), void_reason = 'x' WHERE id = $1::uuid`,
+          encounterId,
+        );
+        for (const statement of [
+          `UPDATE encounters SET subjective = 'changed'`,
+          `UPDATE encounters SET status = 'draft', finalized_at = NULL, finalized_by_membership_id = NULL, voided_at = NULL, void_reason = NULL`,
+          `UPDATE vital_signs SET heart_rate_bpm = 99`,
+          `DELETE FROM vital_signs`,
+          `UPDATE diagnoses SET description = 'changed'`,
+          `DELETE FROM diagnoses`,
+        ]) {
+          await expect(
+            app.$executeRawUnsafe(statement),
+            statement,
+          ).rejects.toThrow(FINALIZED_REFUSAL);
+        }
+        await expect(insertVitalSigns(app, parts, encounterId)).rejects.toThrow(
+          FINALIZED_REFUSAL,
+        );
+        await expect(insertDiagnosis(app, parts, encounterId)).rejects.toThrow(
+          FINALIZED_REFUSAL,
+        );
+        const stored = await owner.encounter.findUniqueOrThrow({
+          where: { id: encounterId },
+          include: { vitalSigns: true, diagnoses: true },
+        });
+        expect(stored).toMatchObject({ status, subjective: null });
+        expect(stored.vitalSigns).toHaveLength(1);
+        expect(stored.diagnoses).toHaveLength(1);
+      },
+    );
+
+    it('amendments only on a signed encounter, and never changed or removed', async () => {
+      const parts = await clinicWithEncounterParts('enc');
+      const draftId = await insertEncounter(app, parts);
+      await expect(insertAmendment(app, parts, draftId)).rejects.toThrow(
+        /not finalized|P0001/i,
+      );
+      const signedId = await insertEncounter(app, {
+        ...signedRow(parts),
+        withAppointment: false,
+      });
+      await insertAmendment(app, parts, signedId);
+      for (const statement of [
+        `UPDATE encounter_amendments SET text = 'changed'`,
+        `DELETE FROM encounter_amendments`,
+      ]) {
+        await expect(
+          app.$executeRawUnsafe(statement),
+          statement,
+        ).rejects.toThrow(/permission denied|42501/i);
+      }
+    });
+
+    it('the runtime role never deletes an encounter (void instead)', async () => {
+      const parts = await clinicWithEncounterParts('enc');
+      await insertEncounter(app, parts);
+      await expect(
+        app.$executeRawUnsafe(`DELETE FROM encounters`),
+      ).rejects.toThrow(/permission denied|42501/i);
+    });
+  });
 });

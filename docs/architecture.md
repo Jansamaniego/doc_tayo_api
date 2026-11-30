@@ -21,6 +21,7 @@ src/
   modules/practitioners/  /practitioners and /directory (profiles/, schedules/, directory/)
   modules/service-catalog/  /services (the price list) + the default service every clinic starts with
   modules/appointments/  /appointments and /patients/:patientId/appointments (booking/, lifecycle/, queries/)
+  modules/encounters/    /encounters and /patients/:patientId/encounters: consultations (starting/, drafting/, vital-signs/, diagnoses/, lifecycle/, records/)
   modules/auth/      controllers + throttle rules; session/ (tokens, sessions, refresh, cookie, JwtAuthenticator), password/ (hasher, policy), flows/ (login, recovery, setup, change, email change, invitation acceptance, switch tenant)
   modules/users/     /me (GET, PATCH), /me/memberships, /me/sessions, POST /me/password, POST /me/email
   modules/members/   /members (administration/: query, admin service, membership.policy) and /invitations (invitations/); tenant client only
