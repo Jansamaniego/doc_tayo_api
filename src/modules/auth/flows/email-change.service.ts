@@ -1,12 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { DomainError } from '../../../common/errors/domain-error.js';
-import { FIELD_ERROR_CODES } from '../../../common/errors/error-codes.js';
 import { Clock } from '../../../common/security/clock.js';
 import { RequestContext } from '../../../context/request-context.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import { AuditService } from '../../audit/audit.service.js';
 import { MailQueue } from '../../mail/mail-queue.service.js';
-import { PasswordHasher } from '../password/password-hasher.js';
+import { CurrentPasswordService } from '../password/current-password.service.js';
 import { SessionService } from '../session/session.service.js';
 import { UserTokenService } from './user-token.service.js';
 
@@ -21,7 +19,7 @@ export class EmailChangeService {
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
     private readonly context: RequestContext,
-    private readonly hasher: PasswordHasher,
+    private readonly currentPassword: CurrentPasswordService,
     private readonly tokens: UserTokenService,
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
@@ -40,25 +38,9 @@ export class EmailChangeService {
     newEmail: string;
     currentPassword: string;
   }): Promise<void> {
-    const userId = this.context.requireUser();
-    const user = await this.prisma.user.findUniqueOrThrow({
-      where: { id: userId },
-      select: { id: true, email: true, passwordHash: true },
-    });
-    const matches = user.passwordHash
-      ? await this.hasher.verify(user.passwordHash, currentPassword)
-      : await this.hasher.verifyUnknown(currentPassword);
-    if (!matches) {
-      throw new DomainError('VALIDATION_FAILED', {
-        details: [
-          {
-            field: 'currentPassword',
-            code: 'PASSWORD_INCORRECT',
-            message: FIELD_ERROR_CODES.PASSWORD_INCORRECT,
-          },
-        ],
-      });
-    }
+    const user =
+      await this.currentPassword.assertCurrentPassword(currentPassword);
+    const userId = user.id;
     const taken = await this.prisma.user.findUnique({
       where: { email: newEmail },
       select: { id: true },

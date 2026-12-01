@@ -229,7 +229,7 @@ export class PrintPatientResponse {
   date!: string;
 }
 
-/** The doctor's stored signature (sub-phase 5.5c). */
+/** The doctor's stored signature, inline (sub-phase 5.5c). */
 export class PrintSignatureResponse {
   @ApiProperty({ example: 'data:image/png;base64,iVBORw0KGgo...' })
   imageDataUrl!: string;
@@ -249,13 +249,13 @@ export class PrintFooterResponse {
     nullable: true,
     allOf: [{ $ref: getSchemaPath(PrintSignatureResponse) }],
     description:
-      'The stored signature image, from sub-phase 5.5c. Always `null` until then.',
+      'The stored signature the prescription was issued with (`signatureLine: embedded`); `null` otherwise. Never on a draft or a specimen.',
   })
   signature!: PrintSignatureResponse | null;
   @ApiProperty({
     enum: SIGNATURE_LINES,
     description:
-      '`wet`: a line for the doctor to sign by hand (every issued prescription until 5.5c). `none`: a draft or a specimen, never a valid prescription; print it marked as such. `embedded`: the stored signature (5.5c).',
+      "`embedded`: print `signature` above the doctor's name. `wet`: print a line for the doctor to sign by hand (their template asks for it, or the prescription was issued before stored signatures). `none`: a draft or a specimen, never a valid prescription; print it marked as such.",
   })
   signatureLine!: (typeof SIGNATURE_LINES)[number];
 }

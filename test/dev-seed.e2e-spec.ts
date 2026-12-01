@@ -577,6 +577,7 @@ describe('development seed (real PostgreSQL)', () => {
         paperSize: 'half_letter',
       });
       expect(signed.prescription?.prescriberFooterNote).not.toBeNull();
+      expect(signed.prescription?.signatureId).not.toBeNull();
       expect(signed.prescription?.items).toHaveLength(2);
       expect(draft.prescription?.prescriptionNumber).toBeNull();
       expect(draft.prescription?.items).toHaveLength(1);
@@ -595,6 +596,7 @@ describe('development seed (real PostgreSQL)', () => {
         await owner.prescription.count(),
         await owner.prescriptionItem.count(),
         await owner.prescriptionTemplate.count(),
+        await owner.practitionerSignature.count(),
       ];
       const first = await counts();
       await seedDev(app);

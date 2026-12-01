@@ -18,7 +18,7 @@ src/
   modules/branches/  GET/POST/GET :id/PATCH :id /branches
   modules/audit/     AuditService (same-transaction, append-only)
   modules/patients/  /patients (registration/, search/, records/)
-  modules/practitioners/  /practitioners and /directory (profiles/, schedules/, directory/, prescriber/, prescription-templates/)
+  modules/practitioners/  /practitioners and /directory (profiles/, schedules/, directory/, prescriber/, prescription-templates/, signatures/)
   modules/service-catalog/  /services (the price list) + the default service every clinic starts with
   modules/appointments/  /appointments and /patients/:patientId/appointments (booking/, lifecycle/, queries/)
   modules/encounters/    /encounters and /patients/:patientId/encounters: consultations (starting/, drafting/, vital-signs/, diagnoses/, prescriptions/, lifecycle/, records/)

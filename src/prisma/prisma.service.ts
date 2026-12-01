@@ -34,9 +34,13 @@ export class PrismaService
         },
         { schema: db.schema },
       ),
-      // The password hash never leaves the database unless code asks for it
-      // with an explicit `select` (credentials code only).
-      omit: { user: { passwordHash: true } },
+      // The password hash and signature images never leave the database
+      // unless code asks for them with an explicit `select` (credentials code,
+      // and the signature and print code: plans/04-prescriptions §8.1).
+      omit: {
+        user: { passwordHash: true },
+        practitionerSignature: { image: true },
+      },
       // Never log queries (parameters can contain patient data).
       log: [
         { emit: 'event', level: 'warn' },

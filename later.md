@@ -66,6 +66,7 @@ Rules:
 | L-23 | Re-evaluate `@nestjs/authentication` | It reaches 1.0, especially for MFA/OIDC (L-06) | plans/02 D1, ADR-0011 |
 | L-24 | Upgrade to Prisma 8 | Prisma 8 is GA with matching client and adapter | plans/00 §2, ADR-0001 |
 | L-35 | Make `npm run db:test:reset` work: it must also drop the `nest_outbox` schema, and re-apply the schema grants of `scripts/db/grants.sql` after Prisma recreates `public` (today the reset fails, and the runtime role then sees no table; manual steps in docs/database.md) | Next change to the database scripts, or when the test database must be reset again | docs/database.md "Test database" (found 2026-11-29, sub-phase 5.4) |
+| L-41 | Find out why `auth-security.e2e-spec.ts` "across login, refresh, switch-tenant, password change/reset, setup, invitations and logout" fails now and then in the full parallel e2e run (2 of 4 runs on 2026-12-01; never alone) and make it reliable | It fails again, or before CI gates on the e2e suite | plans/04-prescriptions §17 (5.5c) |
 | L-27 | Re-evaluate `@nestjs/authorization` (not adopted in Phase 4) | It reaches 1.0 **and** can defer deny-by-default to existing guards; or gains query scopes / a tenant hook; or we add GraphQL, WebSockets, MCP or agent transports | ADR-0014, plans/03 D10 |
 
 ## Verification gaps (recorded, never executed)

@@ -18,10 +18,15 @@ import {
 
 const UNIQUE_VIOLATION_SQLSTATE = '23505';
 
-function toTemplateResponse(
-  profileId: string,
-  storedTemplate: PrescriptionTemplate | null,
-): PrescriptionTemplateResponse {
+function toTemplateResponse({
+  profileId,
+  storedTemplate,
+  hasActiveSignature,
+}: {
+  profileId: string;
+  storedTemplate: PrescriptionTemplate | null;
+  hasActiveSignature: boolean;
+}): PrescriptionTemplateResponse {
   const settings = storedTemplate ?? PRESCRIPTION_TEMPLATE_DEFAULTS;
   return {
     profileId,
@@ -32,6 +37,7 @@ function toTemplateResponse(
     paperSize: settings.paperSize,
     version: storedTemplate?.version ?? 0,
     updatedAt: storedTemplate?.updatedAt.toISOString() ?? null,
+    hasActiveSignature,
   };
 }
 
@@ -54,7 +60,12 @@ export class PrescriptionTemplateService {
     const storedTemplate = await this.db.prescriptionTemplate.findFirst({
       where: { practitionerProfileId: profileId },
     });
-    return toTemplateResponse(profileId, storedTemplate);
+    return toTemplateResponse({
+      profileId,
+      storedTemplate,
+      hasActiveSignature:
+        await this.prescriberDetails.hasActiveSignature(profileId),
+    });
   }
 
   /**
@@ -137,7 +148,12 @@ export class PrescriptionTemplateService {
         });
         return updatedTemplate;
       });
-      return toTemplateResponse(profileId, savedTemplate);
+      return toTemplateResponse({
+        profileId,
+        storedTemplate: savedTemplate,
+        hasActiveSignature:
+          await this.prescriberDetails.hasActiveSignature(profileId),
+      });
     } catch (error) {
       // Two first saves at once: the second meets the one-per-profile index.
       if (getPostgresErrorCode(error) === UNIQUE_VIOLATION_SQLSTATE) {

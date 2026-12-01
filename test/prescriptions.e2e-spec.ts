@@ -1,9 +1,12 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
+import { createHash } from 'node:crypto';
+import { createSampleSignaturePng } from '../src/dev/sample-signature-png.js';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { captureOutput } from './setup/capture-output.js';
 import { createTestApp } from './setup/create-test-app.js';
+import { setPasswords, TEST_PASSWORD } from './support/auth.js';
 import { createOwnerClient, resetTenancyData } from './support/db.js';
 import type { ResettableThrottlerStorage } from './support/resettable-throttler-storage.js';
 import { bearer } from './support/test-authenticator.js';
@@ -48,6 +51,16 @@ const PARACETAMOL = {
   genericName: 'Paracetamol',
   instructions: 'One tablet every 4 hours as needed for fever',
 };
+/** The signature the fixtures store for every licensed doctor but `a-unsigned`. */
+const FIXTURE_SIGNATURE_PNG = createSampleSignaturePng({
+  widthPx: 400,
+  heightPx: 120,
+});
+const FIXTURE_SIGNATURE = {
+  imageDataUrl: `data:image/png;base64,${FIXTURE_SIGNATURE_PNG.toString('base64')}`,
+  widthPx: 400,
+  heightPx: 120,
+};
 
 /** Prescriptions in a consultation, sub-phase 5.5a (plans/04-prescriptions.md §3a, §12), real PostgreSQL. */
 describe('prescriptions (real PostgreSQL)', () => {
@@ -76,6 +89,7 @@ describe('prescriptions (real PostgreSQL)', () => {
       email: string;
       prcLicenseNumber: string | null;
       ptrNumber?: string | null;
+      hasSignature?: boolean;
     }[],
   ): Promise<Clinic> {
     const clinic = await seedClinic(owner, slug, members);
@@ -95,17 +109,40 @@ describe('prescriptions (real PostgreSQL)', () => {
         province: 'Metro Manila',
       },
     });
-    for (const { email, prcLicenseNumber, ptrNumber = null } of practitioners) {
-      await owner.practitionerProfile.create({
+    for (const {
+      email,
+      prcLicenseNumber,
+      ptrNumber = null,
+      hasSignature = prcLicenseNumber !== null,
+    } of practitioners) {
+      const membershipId = clinic.members[email]!.membershipId;
+      const profile = await owner.practitionerProfile.create({
         data: {
           tenantId: clinic.tenantId,
-          membershipId: clinic.members[email]!.membershipId,
+          membershipId,
           displayName: `Dr. ${email}`,
           specialization: 'Family Medicine',
           prcLicenseNumber,
           ptrNumber,
         },
       });
+      if (hasSignature) {
+        await owner.practitionerSignature.create({
+          data: {
+            tenantId: clinic.tenantId,
+            practitionerProfileId: profile.id,
+            image: new Uint8Array(FIXTURE_SIGNATURE_PNG),
+            contentType: 'image/png',
+            byteSize: FIXTURE_SIGNATURE_PNG.length,
+            widthPx: 400,
+            heightPx: 120,
+            sha256: createHash('sha256')
+              .update(FIXTURE_SIGNATURE_PNG)
+              .digest('hex'),
+            uploadedByMembershipId: membershipId,
+          },
+        });
+      }
     }
     const { membershipId } = Object.values(clinic.members)[0]!;
     const patientId = (
@@ -140,6 +177,7 @@ describe('prescriptions (real PostgreSQL)', () => {
         { email: 'a-doctor@example.com', roles: ['doctor'] },
         { email: 'a-doctor2@example.com', roles: ['doctor'] },
         { email: 'a-unlicensed@example.com', roles: ['doctor'] },
+        { email: 'a-unsigned@example.com', roles: ['doctor'] },
         { email: 'a-nurse@example.com', roles: ['nurse'] },
         { email: 'a-recep@example.com', roles: ['receptionist'] },
       ],
@@ -151,6 +189,11 @@ describe('prescriptions (real PostgreSQL)', () => {
         },
         { email: 'a-doctor2@example.com', prcLicenseNumber: '0654321' },
         { email: 'a-unlicensed@example.com', prcLicenseNumber: null },
+        {
+          email: 'a-unsigned@example.com',
+          prcLicenseNumber: '0777777',
+          hasSignature: false,
+        },
       ],
     );
     b = await seedPrescriptionClinic(
@@ -773,6 +816,7 @@ describe('prescriptions (real PostgreSQL)', () => {
         paperSize: 'half_letter',
         version: 0,
         updatedAt: null,
+        hasActiveSignature: true,
       });
     });
 
@@ -1077,11 +1121,36 @@ describe('prescriptions (real PostgreSQL)', () => {
         patient: { date: '2026-12-07' },
         footer: {
           footerNote: TEMPLATE.footerNote,
-          signature: null,
-          signatureLine: 'wet',
+          signature: FIXTURE_SIGNATURE,
+          signatureLine: 'embedded',
         },
       });
 
+      // The doctor replaces the stored signature: the issued page keeps the old one.
+      await owner.practitionerSignature.updateMany({
+        where: { practitionerProfileId: profileId },
+        data: {
+          retiredAt: new Date(NOW),
+          retiredByMembershipId: member('a-doctor@example.com'),
+        },
+      });
+      const replacementPng = createSampleSignaturePng({
+        widthPx: 600,
+        heightPx: 200,
+      });
+      await owner.practitionerSignature.create({
+        data: {
+          tenantId: a.tenantId,
+          practitionerProfileId: profileId,
+          image: new Uint8Array(replacementPng),
+          contentType: 'image/png',
+          byteSize: replacementPng.length,
+          widthPx: 600,
+          heightPx: 200,
+          sha256: createHash('sha256').update(replacementPng).digest('hex'),
+          uploadedByMembershipId: member('a-doctor@example.com'),
+        },
+      });
       await putTemplate(profileId, {
         ...TEMPLATE,
         headerLines: [],
@@ -1171,6 +1240,354 @@ describe('prescriptions (real PostgreSQL)', () => {
       });
       await prescribed(draftB.id, { items: [PARACETAMOL] }, tokenB);
       expectError(await printPrescription(draftB.id), 404, 'NOT_FOUND');
+    });
+  });
+
+  describe('stored signatures (5.5c)', () => {
+    const SIGNATURE_PNG = createSampleSignaturePng({
+      widthPx: 500,
+      heightPx: 150,
+    });
+    const SIGNATURE_BASE64 = SIGNATURE_PNG.toString('base64');
+    const signaturePath = (profileId: string) =>
+      `/practitioners/${profileId}/signature`;
+    const getSignature = (profileId: string, token = asDoctor()) =>
+      send('get', signaturePath(profileId), undefined, token);
+    const putSignature = (
+      profileId: string,
+      body: object,
+      token = asDoctor(),
+    ) => send('put', signaturePath(profileId), body, token);
+    const removeSignature = (profileId: string, token = asDoctor()) =>
+      send('delete', signaturePath(profileId), undefined, token);
+    const activeSignatures = (profileId: string) =>
+      owner.practitionerSignature.findMany({
+        where: { practitionerProfileId: profileId, retiredAt: null },
+      });
+
+    it('the doctor stores, reads and replaces their own signature after re-entering the password', async () => {
+      await setPasswords(owner, ['a-doctor@example.com']);
+      const profileId = await profileIdOf('a-doctor@example.com');
+      const [fixtureSignature] = await activeSignatures(profileId);
+
+      const stored = (
+        await putSignature(profileId, {
+          imageBase64: SIGNATURE_BASE64,
+          currentPassword: TEST_PASSWORD,
+        }).expect(200)
+      ).body.data;
+      expect(stored).toEqual({
+        id: expect.any(String),
+        imageDataUrl: `data:image/png;base64,${SIGNATURE_BASE64}`,
+        contentType: 'image/png',
+        widthPx: 500,
+        heightPx: 150,
+        uploadedAt: NOW,
+      });
+      expect((await getSignature(profileId).expect(200)).body.data).toEqual(
+        stored,
+      );
+      expect((await activeSignatures(profileId)).map((row) => row.id)).toEqual([
+        stored.id,
+      ]);
+      expect(
+        await owner.practitionerSignature.findUniqueOrThrow({
+          where: { id: fixtureSignature!.id },
+        }),
+      ).toMatchObject({
+        retiredAt: new Date(NOW),
+        retiredByMembershipId: member('a-doctor@example.com'),
+      });
+
+      // A canvas's data URL works as well.
+      const replaced = (
+        await putSignature(profileId, {
+          imageBase64: `data:image/png;base64,${FIXTURE_SIGNATURE_PNG.toString('base64')}`,
+          currentPassword: TEST_PASSWORD,
+        }).expect(200)
+      ).body.data;
+      expect(replaced.id).not.toBe(stored.id);
+      expect(await activeSignatures(profileId)).toHaveLength(1);
+      expect(
+        (await auditRows('practitioner.signature_uploaded')).map((row) => [
+          row.entityType,
+          row.entityId,
+          row.changedFields,
+        ]),
+      ).toEqual([
+        ['practitioner_profile', profileId, ['signature']],
+        ['practitioner_profile', profileId, ['signature']],
+      ]);
+    });
+
+    it('answers null while the doctor has no signature', async () => {
+      const profileId = await profileIdOf('a-unsigned@example.com');
+      expect(
+        (
+          await getSignature(profileId, as(a, 'a-unsigned@example.com')).expect(
+            200,
+          )
+        ).body,
+      ).toEqual({ data: null });
+    });
+
+    it('refuses a wrong password, a bad image and a missing field, and stores nothing', async () => {
+      await setPasswords(owner, ['a-doctor@example.com']);
+      const profileId = await profileIdOf('a-doctor@example.com');
+      const cases: [object, Record<string, string[]>][] = [
+        [
+          {
+            imageBase64: SIGNATURE_BASE64,
+            currentPassword: 'wrong-password-1',
+          },
+          { currentPassword: ['PASSWORD_INCORRECT'] },
+        ],
+        [
+          { imageBase64: 'not base64!', currentPassword: TEST_PASSWORD },
+          { imageBase64: ['INVALID_FORMAT'] },
+        ],
+        [
+          {
+            imageBase64: createSampleSignaturePng({
+              widthPx: 50,
+              heightPx: 20,
+            }).toString('base64'),
+            currentPassword: TEST_PASSWORD,
+          },
+          { imageBase64: ['OUT_OF_RANGE'] },
+        ],
+        [
+          { imageBase64: SIGNATURE_BASE64 },
+          {
+            currentPassword: expect.arrayContaining(['INVALID_TYPE']) as never,
+          },
+        ],
+      ];
+      for (const [body, expected] of cases) {
+        const res = await putSignature(profileId, body).expect(400);
+        expect(fieldCodes(res.body), JSON.stringify(expected)).toEqual(
+          expected,
+        );
+      }
+      expect(await owner.practitionerSignature.count()).toBe(3);
+      expect(await auditRows('practitioner.signature_uploaded')).toHaveLength(
+        0,
+      );
+    });
+
+    it('allows five uploads per user every 15 minutes', async () => {
+      const profileId = await profileIdOf('a-doctor@example.com');
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await putSignature(profileId, {
+          imageBase64: SIGNATURE_BASE64,
+          currentPassword: 'wrong-password-1',
+        }).expect(400);
+      }
+      const limited = await putSignature(profileId, {
+        imageBase64: SIGNATURE_BASE64,
+        currentPassword: 'wrong-password-1',
+      });
+      expectError(limited, 429, 'RATE_LIMITED');
+      expect(limited.headers['retry-after']).toBeDefined();
+    });
+
+    it('nobody else sees or stores a doctor’s signature; a manager may only remove it', async () => {
+      await setPasswords(owner, ['a-doctor2@example.com']);
+      const profileId = await profileIdOf('a-doctor@example.com');
+      const asDoctor2 = as(a, 'a-doctor2@example.com');
+      expectError(
+        await getSignature(profileId, asDoctor2),
+        403,
+        'NOT_PROFILE_OWNER',
+      );
+      expectError(
+        await putSignature(
+          profileId,
+          { imageBase64: SIGNATURE_BASE64, currentPassword: TEST_PASSWORD },
+          asDoctor2,
+        ),
+        403,
+        'NOT_PROFILE_OWNER',
+      );
+      expectError(
+        await removeSignature(profileId, asDoctor2),
+        403,
+        'NOT_PROFILE_OWNER',
+      );
+      for (const email of [
+        'a-admin@example.com',
+        'a-owner@example.com',
+        'a-nurse@example.com',
+        'a-recep@example.com',
+      ]) {
+        expectError(
+          await getSignature(profileId, as(a, email)),
+          403,
+          'FORBIDDEN',
+        );
+        expectError(
+          await putSignature(
+            profileId,
+            { imageBase64: SIGNATURE_BASE64, currentPassword: TEST_PASSWORD },
+            as(a, email),
+          ),
+          403,
+          'FORBIDDEN',
+        );
+      }
+      for (const email of ['a-nurse@example.com', 'a-recep@example.com']) {
+        expectError(
+          await removeSignature(profileId, as(a, email)),
+          403,
+          'NOT_PROFILE_OWNER',
+        );
+      }
+      expect(
+        (
+          await removeSignature(profileId, as(a, 'a-admin@example.com')).expect(
+            200,
+          )
+        ).body,
+      ).toEqual({ data: null });
+      expect(await activeSignatures(profileId)).toHaveLength(0);
+      expect(await auditRows('practitioner.signature_removed')).toEqual([
+        expect.objectContaining({
+          entityType: 'practitioner_profile',
+          entityId: profileId,
+          actorMembershipId: member('a-admin@example.com'),
+          changedFields: ['signature'],
+        }),
+      ]);
+      expectError(await removeSignature(profileId), 404, 'NOT_FOUND');
+      expectError(await getSignature(MISSING), 404, 'NOT_FOUND');
+      expectError(
+        await getSignature(await profileIdOf('b-doctor@example.com', b)),
+        404,
+        'NOT_FOUND',
+      );
+    });
+
+    it('the doctor removes their own signature; an inactive profile cannot store one', async () => {
+      await setPasswords(owner, ['a-doctor@example.com']);
+      const profileId = await profileIdOf('a-doctor@example.com');
+      await removeSignature(profileId).expect(200);
+      expect((await getSignature(profileId).expect(200)).body).toEqual({
+        data: null,
+      });
+      await owner.practitionerProfile.update({
+        where: { id: profileId },
+        data: { isActive: false },
+      });
+      expectError(
+        await putSignature(profileId, {
+          imageBase64: SIGNATURE_BASE64,
+          currentPassword: TEST_PASSWORD,
+        }),
+        422,
+        'NOT_A_PRACTITIONER',
+      );
+    });
+
+    it('the template says whether a signature is stored, to anyone who may manage it', async () => {
+      const unsignedProfileId = await profileIdOf('a-unsigned@example.com');
+      expect(
+        (
+          await getTemplate(
+            unsignedProfileId,
+            as(a, 'a-admin@example.com'),
+          ).expect(200)
+        ).body.data.hasActiveSignature,
+      ).toBe(false);
+    });
+
+    it('signing a prescription without a stored signature is refused unless the template asks for a wet signature', async () => {
+      const token = as(a, 'a-unsigned@example.com');
+      const profileId = await profileIdOf('a-unsigned@example.com');
+      const draft = await draftFor({
+        doctorEmail: 'a-unsigned@example.com',
+        token,
+      });
+      const saved = await prescribed(draft.id, { items: [PARACETAMOL] }, token);
+      expectError(
+        await sign(draft.id, saved.version, token),
+        422,
+        'SIGNATURE_MISSING',
+      );
+      expect(
+        (await getEncounter(draft.id, token).expect(200)).body.data,
+      ).toMatchObject({ status: 'draft', version: saved.version });
+
+      await putTemplate(
+        profileId,
+        { ...TEMPLATE, embedSignature: false, version: 0 },
+        token,
+      ).expect(200);
+      await sign(draft.id, saved.version, token).expect(200);
+      expect(await storedPrescription(draft.id)).toMatchObject({
+        prescriptionNumber: 'RX-000001',
+        signatureId: null,
+      });
+      expect(
+        (await printPrescription(draft.id, token).expect(200)).body.data.footer,
+      ).toMatchObject({ signature: null, signatureLine: 'wet' });
+    });
+
+    it('issues with the signature active at signing; removing it later changes nothing', async () => {
+      const profileId = await profileIdOf('a-doctor@example.com');
+      const [activeSignature] = await activeSignatures(profileId);
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id);
+      // A draft's printout never carries the signature, even though one is stored.
+      expect(
+        (await printPrescription(draft.id).expect(200)).body.data.footer,
+      ).toMatchObject({ signature: null, signatureLine: 'none' });
+      await sign(draft.id, saved.version).expect(200);
+      expect(await storedPrescription(draft.id)).toMatchObject({
+        signatureId: activeSignature!.id,
+      });
+      const issued = (await printPrescription(draft.id).expect(200)).body.data;
+      expect(issued.footer).toMatchObject({
+        signature: FIXTURE_SIGNATURE,
+        signatureLine: 'embedded',
+      });
+      await removeSignature(profileId, as(a, 'a-admin@example.com')).expect(
+        200,
+      );
+      expect((await printPrescription(draft.id).expect(200)).body.data).toEqual(
+        issued,
+      );
+    });
+
+    it('keeps the image and the password out of the logs, and is never cached', async () => {
+      await setPasswords(owner, ['a-doctor@example.com']);
+      const profileId = await profileIdOf('a-doctor@example.com');
+      const capture = captureOutput();
+      let responses;
+      try {
+        responses = [
+          await putSignature(profileId, {
+            imageBase64: SIGNATURE_BASE64,
+            currentPassword: TEST_PASSWORD,
+          }).expect(200),
+          await putSignature(profileId, {
+            imageBase64: SIGNATURE_BASE64,
+            currentPassword: 'PASSWORD-MARKER-1',
+          }).expect(400),
+          await getSignature(profileId).expect(200),
+          await removeSignature(profileId).expect(200),
+        ];
+      } finally {
+        capture.restore();
+      }
+      expect(capture.text()).toContain('request completed');
+      expect(capture.text()).not.toContain(SIGNATURE_BASE64.slice(0, 200));
+      expect(capture.text()).not.toMatch(/PASSWORD-MARKER|iVBORw0KGgo/);
+      expect(capture.text()).not.toContain(TEST_PASSWORD);
+      for (const res of responses) {
+        expect(res.headers['cache-control']).toBe('no-store');
+      }
+      const everyAuditRow = JSON.stringify(await owner.auditLog.findMany());
+      expect(everyAuditRow).not.toMatch(/iVBORw0KGgo|PASSWORD-MARKER/);
     });
   });
 

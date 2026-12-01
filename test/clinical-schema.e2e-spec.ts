@@ -1401,6 +1401,151 @@ describe('clinical schema foundations (real PostgreSQL)', () => {
         });
       });
 
+      describe('practitioner signatures (5.5c)', () => {
+        const PNG_BYTES = Buffer.from('89504e470d0a1a0a', 'hex');
+        const insertSignature = async (
+          client: PrismaClient,
+          parts: Parts,
+          profileId: string,
+          {
+            contentType = 'image/png',
+            byteSize = 8,
+            widthPx = 400,
+            heightPx = 120,
+            retiredAt = null,
+            retiredBy = null,
+          }: {
+            contentType?: string;
+            byteSize?: number;
+            widthPx?: number;
+            heightPx?: number;
+            retiredAt?: string | null;
+            retiredBy?: string | null;
+          } = {},
+        ): Promise<string> => {
+          const inserted = await client.$queryRawUnsafe<{ id: string }[]>(
+            `INSERT INTO practitioner_signatures (id, tenant_id, practitioner_profile_id, image, content_type,
+               byte_size, width_px, height_px, sha256, uploaded_by_membership_id, retired_at, retired_by_membership_id)
+             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4, $5, $6, $7, 'abc', $8::uuid,
+               $9::timestamptz, $10::uuid)
+             RETURNING id`,
+            parts.tenantId,
+            profileId,
+            PNG_BYTES,
+            contentType,
+            byteSize,
+            widthPx,
+            heightPx,
+            parts.membershipId,
+            retiredAt,
+            retiredBy,
+          );
+          return inserted[0]!.id;
+        };
+        const profileFor = async (parts: Parts) =>
+          (
+            await owner.practitionerProfile.create({
+              data: {
+                tenantId: parts.tenantId,
+                membershipId: parts.membershipId,
+                displayName: 'Dr. A',
+              },
+            })
+          ).id;
+
+        it('checks, one active signature per profile, and never another clinic’s', async () => {
+          const a = await clinicWithEncounterParts('sig-a');
+          const b = await clinicWithEncounterParts('sig-b');
+          const profileA = await profileFor(a);
+          const profileB = await profileFor(b);
+          await expect(insertSignature(owner, a, profileB)).rejects.toThrow(
+            /foreign key|23503/i,
+          );
+          for (const bad of [
+            { contentType: 'image/svg+xml' },
+            { byteSize: 0 },
+            { byteSize: 204_801 },
+            { widthPx: 99 },
+            { widthPx: 2_001 },
+            { heightPx: 29 },
+            { heightPx: 1_001 },
+            { retiredAt: NOON },
+            { retiredBy: a.membershipId },
+          ]) {
+            await expect(
+              insertSignature(owner, a, profileA, bad),
+              JSON.stringify(bad),
+            ).rejects.toThrow(/check|23514/i);
+          }
+          await insertSignature(app, a, profileA);
+          await expect(insertSignature(app, a, profileA)).rejects.toThrow(
+            /unique|23505/i,
+          );
+          await insertSignature(app, a, profileA, {
+            retiredAt: NOON,
+            retiredBy: a.membershipId,
+          });
+        });
+
+        it('the runtime role can only retire a signature, never change or delete one', async () => {
+          const parts = await clinicWithEncounterParts('sig');
+          const profileId = await profileFor(parts);
+          await insertSignature(app, parts, profileId);
+          for (const statement of [
+            `UPDATE practitioner_signatures SET image = '\\x00'`,
+            `UPDATE practitioner_signatures SET width_px = 500`,
+            `DELETE FROM practitioner_signatures`,
+          ]) {
+            await expect(
+              app.$executeRawUnsafe(statement),
+              statement,
+            ).rejects.toThrow(/permission denied|42501/i);
+          }
+          await app.$executeRawUnsafe(
+            `UPDATE practitioner_signatures SET retired_at = now(), retired_by_membership_id = $1::uuid`,
+            parts.membershipId,
+          );
+        });
+
+        it('a prescription points at a signature of its own clinic, and only once issued', async () => {
+          const a = await clinicWithEncounterParts('sig-rx-a');
+          const b = await clinicWithEncounterParts('sig-rx-b');
+          const signatureA = await insertSignature(
+            owner,
+            a,
+            await profileFor(a),
+          );
+          const signatureB = await insertSignature(
+            owner,
+            b,
+            await profileFor(b),
+          );
+          await expect(
+            insertPrescription(owner, a, await insertEncounter(owner, a), {
+              ...ISSUED,
+              signature_id: signatureB,
+            }),
+          ).rejects.toThrow(/foreign key|23503/i);
+          await expect(
+            insertPrescription(
+              owner,
+              a,
+              await insertEncounter(owner, { ...a, withAppointment: false }),
+              { signature_id: signatureA },
+            ),
+          ).rejects.toThrow(/check|23514/i);
+          await insertPrescription(
+            owner,
+            a,
+            await insertEncounter(owner, {
+              ...a,
+              withAppointment: false,
+            }),
+            { ...ISSUED, signature_id: signatureA },
+          );
+        });
+      });
+
       it('the runtime role edits and removes a draft’s prescription', async () => {
         const parts = await clinicWithEncounterParts('rx');
         const encounterId = await insertEncounter(app, parts);

@@ -2035,6 +2035,256 @@
         ]
       }
     },
+    "/api/v1/practitioners/{profileId}/signature": {
+      "get": {
+        "description": "The signature in use, inline, or `null`. Only the doctor's own profile; anyone else, managers included, gets 403 NOT_PROFILE_OWNER.",
+        "operationId": "PractitionerSignatureController_get_v1",
+        "parameters": [
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignatureEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_PROFILE_OWNER, FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's profile).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "My stored signature",
+        "tags": [
+          "practitioners"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "description": "A PNG of the handwritten signature, with the doctor's password again. It replaces the one in use; prescriptions already issued keep the signature they were issued with. Only the doctor's own profile; anyone else, managers included, gets 403 NOT_PROFILE_OWNER. Five attempts per user every 15 minutes.",
+        "operationId": "PractitionerSignatureController_replace_v1",
+        "parameters": [
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceSignatureDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignatureEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: PASSWORD_INCORRECT on currentPassword; INVALID_FORMAT (not a PNG), TOO_LONG (over 200 KB) or OUT_OF_RANGE (size) on imageBase64.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_PROFILE_OWNER, FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's profile).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: another upload for this profile ran at the same time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "NOT_A_PRACTITIONER: the profile is inactive.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED (Retry-After).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Store or replace my signature",
+        "tags": [
+          "practitioners"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "description": "The doctor's own (with `encounters.sign`), or any doctor's with `practitioners.manage` (a doctor leaves, a device is lost); otherwise 403 NOT_PROFILE_OWNER. Prescriptions already issued keep it. Until a new one is stored, signing a prescription whose template places the signature is refused (SIGNATURE_MISSING).",
+        "operationId": "PractitionerSignatureController_remove_v1",
+        "parameters": [
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedSignatureEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_PROFILE_OWNER, FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's profile). Also when no signature is stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove a doctor's signature",
+        "tags": [
+          "practitioners"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/services": {
       "get": {
         "description": "By name. Active ones only unless `includeInactive=true`.",
@@ -7883,6 +8133,10 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "hasActiveSignature": {
+            "type": "boolean",
+            "description": "Whether the doctor has stored a signature (5.5c). With `embedSignature` and none stored, signing a prescription is refused (SIGNATURE_MISSING)."
           }
         },
         "required": [
@@ -7893,7 +8147,8 @@
           "embedSignature",
           "paperSize",
           "version",
-          "updatedAt"
+          "updatedAt",
+          "hasActiveSignature"
         ]
       },
       "PrescriptionTemplateEnvelope": {
@@ -7956,6 +8211,94 @@
           "embedSignature",
           "paperSize",
           "version"
+        ]
+      },
+      "SignatureResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imageDataUrl": {
+            "type": "string",
+            "example": "data:image/png;base64,iVBORw0KGgo...",
+            "description": "The image inline, for an `<img src>`."
+          },
+          "contentType": {
+            "type": "string",
+            "example": "image/png"
+          },
+          "widthPx": {
+            "type": "number"
+          },
+          "heightPx": {
+            "type": "number"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "imageDataUrl",
+          "contentType",
+          "widthPx",
+          "heightPx",
+          "uploadedAt"
+        ]
+      },
+      "SignatureEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SignatureResponse"
+              }
+            ],
+            "description": "`null` when the doctor has no signature stored."
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "ReplaceSignatureDto": {
+        "type": "object",
+        "properties": {
+          "imageBase64": {
+            "type": "string",
+            "maxLength": 273100,
+            "description": "A PNG of the doctor's handwritten signature, base64 or a `data:image/png;base64,` URL (what `canvas.toDataURL()` gives). At most 200 KB; 100-2 000 px wide, 30-1 000 px high; a transparent background prints best."
+          },
+          "currentPassword": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "The doctor's own password, again: a stored signature is placed on prescriptions."
+          }
+        },
+        "required": [
+          "imageBase64",
+          "currentPassword"
+        ]
+      },
+      "RemovedSignatureEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ],
+            "description": "Always `null`: the signature is no longer in use."
+          }
+        },
+        "required": [
+          "data"
         ]
       },
       "ServiceResponse": {
@@ -9303,7 +9646,7 @@
                 "$ref": "#/components/schemas/PrintSignatureResponse"
               }
             ],
-            "description": "The stored signature image, from sub-phase 5.5c. Always `null` until then."
+            "description": "The stored signature the prescription was issued with (`signatureLine: embedded`); `null` otherwise. Never on a draft or a specimen."
           },
           "signatureLine": {
             "type": "string",
@@ -9312,7 +9655,7 @@
               "wet",
               "none"
             ],
-            "description": "`wet`: a line for the doctor to sign by hand (every issued prescription until 5.5c). `none`: a draft or a specimen, never a valid prescription; print it marked as such. `embedded`: the stored signature (5.5c)."
+            "description": "`embedded`: print `signature` above the doctor's name. `wet`: print a line for the doctor to sign by hand (their template asks for it, or the prescription was issued before stored signatures). `none`: a draft or a specimen, never a valid prescription; print it marked as such."
           }
         },
         "required": [
@@ -10553,6 +10896,7 @@
           "NOT_ENCOUNTER_PRACTITIONER",
           "ENCOUNTER_INCOMPLETE",
           "NOT_PROFILE_OWNER",
+          "SIGNATURE_MISSING",
           "PRESCRIBER_DETAILS_MISSING",
           "CONFLICT",
           "METHOD_NOT_ALLOWED",

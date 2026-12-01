@@ -91,6 +91,12 @@ Every non-2xx response uses one shape:
 |---|---|---|
 | `NOT_PROFILE_OWNER` | 403 | Only the doctor themselves, or someone who manages practitioners, can do this for a doctor's profile. |
 
+**Phase 5.5c codes (stored signatures).** `SIGNATURE_MISSING`: signing a consultation with a prescription while the doctor's template places the stored signature (`embedSignature`, the default) and the doctor has none: the doctor stores one (`PUT /practitioners/:profileId/signature`), or the template switches to a hand signature. Nothing is signed. `NOT_PROFILE_OWNER` also answers reading, storing or removing someone else's signature (removing is allowed with `practitioners.manage`). A wrong current password on the upload is `VALIDATION_FAILED` with `PASSWORD_INCORRECT` on `currentPassword`.
+
+| Code | HTTP | Default message |
+|---|---|---|
+| `SIGNATURE_MISSING` | 422 | The doctor's template places a stored signature, and none is stored. Store one, or choose to sign by hand, before signing. |
+
 ## Reserved codes
 
 Cataloged so the contract is stable. `CONFLICT` is produced by `TenantLifecycleService` (invalid tenant status transition), by invitations (inviting someone who is already a member; resending an accepted or revoked invitation) by appointments (a transition or reschedule the current status does not allow) and by consultations (sign, void or amend from the wrong status; a second consultation for one appointment; a full list of vital signs or diagnoses). `METHOD_NOT_ALLOWED` is only mapped from framework 405 exceptions (`to-api-error.ts`). `RATE_LIMITED` comes from the throttler (mapped from its 429) and from account lockout (a `DomainError`); both send a `Retry-After` header. `UNAUTHENTICATED` and `FORBIDDEN` are active since Phase 2.

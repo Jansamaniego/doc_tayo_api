@@ -106,6 +106,11 @@ export class PrescriptionTemplateResponse {
   version!: number;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   updatedAt!: string | null;
+  @ApiProperty({
+    description:
+      'Whether the doctor has stored a signature (5.5c). With `embedSignature` and none stored, signing a prescription is refused (SIGNATURE_MISSING).',
+  })
+  hasActiveSignature!: boolean;
 }
 
 export class PrescriptionTemplateEnvelope {

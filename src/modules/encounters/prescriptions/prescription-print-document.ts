@@ -15,11 +15,19 @@ const DEFAULT_PAPER_SIZE: PrescriptionPaperSize = 'half_letter';
 export type PrescriptionPrintKind = 'issued' | 'draft' | 'specimen';
 
 /**
- * Where the signature goes: `wet`, a blank line the doctor signs by hand
- * (every issued prescription until stored signatures arrive in 5.5c); `none`
- * on a draft or a specimen, which are never valid prescriptions.
+ * Where the signature goes: `embedded`, the doctor's stored signature (5.5c);
+ * `wet`, a blank line the doctor signs by hand (their template asked for it,
+ * or the prescription was issued before 5.5c); `none` on a draft or a
+ * specimen, which are never valid prescriptions.
  */
 export type SignatureLine = 'embedded' | 'wet' | 'none';
+
+/** The stored signature an issued prescription carries, inline. */
+export interface PrescriptionPrintSignature {
+  imageDataUrl: string;
+  widthPx: number;
+  heightPx: number;
+}
 
 export interface PrescriptionPrintItem {
   position: number;
@@ -64,8 +72,8 @@ export interface PrescriptionPrintDocument {
     prcLicenseNumber: string | null;
     ptrNumber: string | null;
     footerNote: string | null;
-    /** The stored signature image arrives in 5.5c; always `null` until then. */
-    signature: null;
+    /** Only on an issued prescription that was issued with one. */
+    signature: PrescriptionPrintSignature | null;
     signatureLine: SignatureLine;
   };
 }
@@ -83,6 +91,7 @@ export function buildPrescriptionPrintDocument({
   printDate,
   items,
   notes,
+  signature,
 }: {
   kind: PrescriptionPrintKind;
   details: PrescriptionDetailsColumns;
@@ -91,7 +100,12 @@ export function buildPrescriptionPrintDocument({
   printDate: string;
   items: PrescriptionPrintItem[];
   notes: string | null;
+  /** The signature the prescription was issued with; ignored unless `issued`. */
+  signature: PrescriptionPrintSignature | null;
 }): PrescriptionPrintDocument {
+  const printedSignature = kind === 'issued' ? signature : null;
+  let signatureLine: SignatureLine = 'none';
+  if (kind === 'issued') signatureLine = printedSignature ? 'embedded' : 'wet';
   return {
     isDraft: kind === 'draft',
     isSpecimen: kind === 'specimen',
@@ -123,8 +137,8 @@ export function buildPrescriptionPrintDocument({
       prcLicenseNumber: details.prescriberPrcLicenseNumber,
       ptrNumber: details.prescriberPtrNumber,
       footerNote: details.prescriberFooterNote,
-      signature: null,
-      signatureLine: kind === 'issued' ? 'wet' : 'none',
+      signature: printedSignature,
+      signatureLine,
     },
   };
 }

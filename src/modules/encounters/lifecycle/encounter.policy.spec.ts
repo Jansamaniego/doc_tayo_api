@@ -10,6 +10,7 @@ import {
   assertEncounterEditable,
   assertPrescriberDetailsComplete,
   assertSignAllowed,
+  resolvePrescriptionSignatureId,
   assertVoidAllowed,
 } from './encounter.policy.js';
 
@@ -138,6 +139,40 @@ describe('encounter policy (plans/04-encounters §6, §7)', () => {
             },
           }) as unknown as Error,
         );
+      },
+    );
+  });
+
+  describe('the signature on a prescription (plans/04-prescriptions §7.3, P8)', () => {
+    it('takes the active signature when the template embeds one', () => {
+      expect(
+        resolvePrescriptionSignatureId({
+          embedSignature: true,
+          activeSignatureId: 'signature-1',
+        }),
+      ).toBe('signature-1');
+    });
+
+    it('refuses to sign when the template embeds a signature and none is stored', () => {
+      expectCode(
+        () =>
+          resolvePrescriptionSignatureId({
+            embedSignature: true,
+            activeSignatureId: null,
+          }),
+        'SIGNATURE_MISSING',
+      );
+    });
+
+    it.each(['signature-1', null])(
+      'takes none for a wet signature (stored: %s)',
+      (activeSignatureId) => {
+        expect(
+          resolvePrescriptionSignatureId({
+            embedSignature: false,
+            activeSignatureId,
+          }),
+        ).toBeNull();
       },
     );
   });

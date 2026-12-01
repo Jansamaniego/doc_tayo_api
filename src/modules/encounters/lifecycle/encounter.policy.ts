@@ -66,6 +66,23 @@ export function assertPrescriberDetailsComplete(profile: {
   }
 }
 
+/**
+ * The signature placed on a prescription being issued (plans/04-prescriptions
+ * §7.3, P8): the doctor's active one when their template places a stored
+ * signature, refused when there is none; none when they sign by hand.
+ */
+export function resolvePrescriptionSignatureId({
+  embedSignature,
+  activeSignatureId,
+}: {
+  embedSignature: boolean;
+  activeSignatureId: string | null;
+}): string | null {
+  if (!embedSignature) return null;
+  if (activeSignatureId === null) throw new DomainError('SIGNATURE_MISSING');
+  return activeSignatureId;
+}
+
 /** A draft started by mistake is voided; a signed record never is. */
 export function assertVoidAllowed(status: EncounterStatus): void {
   if (status !== 'draft') throw new DomainError('CONFLICT');

@@ -56,6 +56,11 @@ const EXPECTED: Record<string, string[]> = {
   'GET practitioners/:profileId/prescription-template/preview': [
     'directory.read',
   ],
+  // The service also requires the caller's own profile (plans/04-prescriptions §5.1).
+  'GET practitioners/:profileId/signature': ['encounters.sign'],
+  'PUT practitioners/:profileId/signature': ['encounters.sign'],
+  // The service also requires the caller's own profile (with encounters.sign) or practitioners.manage.
+  'DELETE practitioners/:profileId/signature': ['directory.read'],
   'GET services': ['services.read'],
   'POST services': ['services.manage'],
   'GET services/:serviceId': ['services.read'],

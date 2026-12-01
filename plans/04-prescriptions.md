@@ -1,7 +1,7 @@
 # Plan 04 · §6.6 — Prescriptions, prescription templates and stored signatures (sub-phase 5.5)
 
 > **Parent:** [`04-core-clinic-apis.md`](04-core-clinic-apis.md) §6.6 (and §4.1, §7.7, §9, §10, §12.6, M7). The parent stays the source of truth for Phase 5; this plan details the prescription half of sub-phase 5.5 and **extends** it with per-practitioner prescription templates (header and footer) and a stored, replaceable signature, requested by the product owner on 2026-12-01. The ICD-10 lookup (the other half of 5.5, parent §6.7 and D8) is not covered here.
-> **Status:** **In progress (written 2026-12-01; P1–P15 approved as recommended the same day, §15).** Split into three phases (§3a): **5.5a (prescriptions in the consultation) and 5.5b (templates, branch phone, print document) are implemented (2026-12-01)**; 5.5c (stored signatures) is not started, and everything in this plan that belongs to it is still a plan. The clinician/pharmacist questions (§16) are still unanswered; 5.5a built the "built as" answers of items 1–3 as assumptions (§17).
+> **Status:** **In progress (written 2026-12-01; P1–P15 approved as recommended the same day, §15).** Split into three phases (§3a): **all three are implemented (2026-12-01)**: 5.5a (prescriptions in the consultation), 5.5b (templates, branch phone, print document) and 5.5c (stored signatures). The ICD-10 lookup, the other half of sub-phase 5.5, is not part of this plan. The clinician/pharmacist questions (§16) are still unanswered; 5.5a built the "built as" answers of items 1–3 as assumptions (§17).
 > **Closes, when built:** the prescription part of milestone **M7** of the parent. It unblocks the prescription part of frontend Phase 10 (consultations).
 
 Statements marked **(verified)** were checked against the repository on 2026-12-01. Legal statements are marked **(to confirm)** where they come from general knowledge or sources whose current force was not confirmed (§16).
@@ -62,7 +62,7 @@ The work ships in three phases, each with its own migration, tests, OpenAPI upda
 |---|---|---|---|---|
 | **5.5a Prescriptions in the consultation** | Tables `prescriptions` and `prescription_items` with the immutability triggers; `PUT` and `DELETE /encounters/:encounterId/prescription`; the prescription inside the encounter response; issuing at signing (number, snapshot of prescriber, clinic and branch, patient); `PRESCRIBER_DETAILS_MISSING`; audit `encounter.prescription_saved` / `_removed` / `_issued` | §4 (`prescriptions` without the template and signature columns, `prescription_items`), §5.3 (writes and the encounter response), §6, §7.2, §7.3 (first row), §9, §10 | 82 → 84 | **Done (2026-12-01)**, §17 |
 | **5.5b Templates, branch phone and the print document** | `prescription_templates`; `branches.contact_phone` (P6); template `GET`/`PUT`/preview; `GET …/prescription/print` (draft preview and signed snapshot; the signature line is `wet` until 5.5c); the template columns of the snapshot (`prescriber_header_lines`, `prescriber_footer_note`, `paper_size`, `clinic_hours_lines`); `NOT_PROFILE_OWNER`; read log `encounter.prescription_printed`; `prescriber-details.service.ts` | §4 (`prescription_templates`, template snapshot columns), §5.2, §5.3 (print), §5.4, §7.3 (branch phone), §9, §10 | 84 → 88 | **Done (2026-12-01)**, §17 |
-| **5.5c Stored signatures** | `practitioner_signatures` with the column grant; `GET`/`PUT`/`DELETE …/signature` with the password step-up and throttle; `signature_id` in the snapshot and the signature in the print document; `SIGNATURE_MISSING`; ADR-0018 | §4 (`practitioner_signatures`, `signature_id`), §5.1, §7.1, §7.3 (second row), §7.4, §8 | 88 → 91 | Not started |
+| **5.5c Stored signatures** | `practitioner_signatures` with the column grant; `GET`/`PUT`/`DELETE …/signature` with the password step-up and throttle; `signature_id` in the snapshot and the signature in the print document; `SIGNATURE_MISSING`; ADR-0018 | §4 (`practitioner_signatures`, `signature_id`), §5.1, §7.1, §7.3 (second row), §7.4, §8 | 88 → 91 | **Done (2026-12-01)**, §17 |
 
 A prescription signed in 5.5a, before 5.5b exists, has no template lines in its snapshot; the print document of 5.5b treats them as empty (no extra header lines, no footer note, `half_letter`). In the development database this affects only seeded data.
 
@@ -153,7 +153,7 @@ All tenant-scoped under `/api/v1`, envelopes `{ data }`. An unknown id or anothe
 |---|---|---|
 | `GET /practitioners/:profileId/signature` | `encounters.sign`, **own profile only** | `{ id, imageDataUrl, contentType, widthPx, heightPx, uploadedAt }`, or `{ data: null }` when none. `no-store` |
 | `PUT /practitioners/:profileId/signature` | `encounters.sign`, own profile only | `{ imageBase64, currentPassword }`. Validates the image (§7.1), checks the password, retires the active signature and inserts the new one in one transaction → `200` with the GET shape. Throttled per user like `POST /me/password` |
-| `DELETE /practitioners/:profileId/signature` | own profile with `encounters.sign`, **or** `practitioners.manage` | Retires the active signature → `200 { data: null }`. Issued prescriptions keep theirs |
+| `DELETE /practitioners/:profileId/signature` | own profile with `encounters.sign`, **or** `practitioners.manage` | Retires the active signature → `200 { data: null }`; `404` when none is stored. Issued prescriptions keep theirs. The route declares `directory.read`; the service applies the rule (§17) |
 
 "Own profile only" means the caller's membership is the profile's membership; otherwise `403 NOT_PROFILE_OWNER`. A clinic admin can **remove** a signature (a doctor leaves, a laptop is lost) but can never **see** or **upload** one (P3).
 
@@ -208,8 +208,10 @@ The frontend lays this out (the "Rx" symbol, generic name above the brand in par
 |---|---|
 | Caller's membership is not the profile's | `403 NOT_PROFILE_OWNER` |
 | Profile inactive | `422 NOT_A_PRACTITIONER` |
-| `currentPassword` wrong | `400 VALIDATION_FAILED`, field code `PASSWORD_INCORRECT` (counts toward lockout, as `POST /me/password`) |
-| `imageBase64` not valid base64, or the decoded bytes are not a PNG (P2) by **magic bytes** (the declared type is ignored), or over 200 KB, or the dimensions from the PNG `IHDR` chunk are outside §4 | `400 VALIDATION_FAILED` on `imageBase64` (`INVALID_VALUE` / `TOO_LARGE`) |
+| `imageBase64` not valid base64, or the decoded bytes are not a PNG (P2) by **magic bytes** (the declared type is ignored) | `400 VALIDATION_FAILED` on `imageBase64`, `INVALID_FORMAT` |
+| Over 200 KB | the same, `TOO_LONG` |
+| The dimensions from the PNG `IHDR` chunk are outside §4 | the same, `OUT_OF_RANGE` |
+| `currentPassword` wrong (checked last: the most expensive check) | `400 VALIDATION_FAILED`, field code `PASSWORD_INCORRECT` on `currentPassword`. Not counted toward account lockout, exactly as `POST /me/password`: the route's per-user limit (five attempts per 15 minutes, `UserThrottleGuard`) stops guessing |
 
 The image is checked by a small pure parser (`signature-image.ts`: signature bytes, `IHDR` width and height, no other chunk read); no image library is added. A transparent background is recommended; the frontend may offer "draw with finger or mouse" (canvas → PNG) as well as upload.
 
@@ -283,7 +285,7 @@ Also used: `VALIDATION_FAILED` (with `PASSWORD_INCORRECT`), `NOT_FOUND`, `CONFLI
 
 ## 11. Code layout
 
-Built in 5.5a: `encounter-prescription.controller.ts` (`PUT`/`DELETE` only), `prescriptions/encounter-prescription.service.ts`, `prescriptions/prescription-issuing.service.ts`, and two files not in the first draft (§17): `prescriptions/prescription-snapshot.ts` (pure: number format, snapshot columns, age, address; + spec) and `drafting/encounter-draft-writer.service.ts`. Built in 5.5b: `prescription-template.controller.ts` (`GET`/`PUT`), `dto/prescription-template.dto.ts`, `prescriber/prescriber-details.service.ts` (`findManageablePractitionerProfile`, `loadPrescriberDetails`, the template defaults), `prescriber/clinic-hours.ts` (+ spec), `prescription-templates/prescription-template.service.ts`, and in encounters `prescriptions/prescription-print.service.ts`, `prescriptions/prescription-print-document.ts` (+ spec), the print route, and `prescription-template-preview.controller.ts` (the preview, §17). The signature files remain planned for 5.5c:
+Built in 5.5a: `encounter-prescription.controller.ts` (`PUT`/`DELETE` only), `prescriptions/encounter-prescription.service.ts`, `prescriptions/prescription-issuing.service.ts`, and two files not in the first draft (§17): `prescriptions/prescription-snapshot.ts` (pure: number format, snapshot columns, age, address; + spec) and `drafting/encounter-draft-writer.service.ts`. Built in 5.5b: `prescription-template.controller.ts` (`GET`/`PUT`), `dto/prescription-template.dto.ts`, `prescriber/prescriber-details.service.ts` (`findManageablePractitionerProfile`, `loadPrescriberDetails`, the template defaults), `prescriber/clinic-hours.ts` (+ spec), `prescription-templates/prescription-template.service.ts`, and in encounters `prescriptions/prescription-print.service.ts`, `prescriptions/prescription-print-document.ts` (+ spec), the print route, and `prescription-template-preview.controller.ts` (the preview, §17). Built in 5.5c: `practitioner-signature.controller.ts`, `dto/signature.dto.ts`, `signatures/practitioner-signature.service.ts`, `signatures/signature-image.ts` (+ spec), additions to `prescriber/prescriber-details.service.ts` (`findOwnPractitionerProfile`, `hasActiveSignature`, `loadSignatureForPrint`, the active signature id), and two files outside the module (§17): `auth/password/current-password.service.ts` and `src/dev/sample-signature-png.ts`. The layout as planned:
 
 ```
 src/modules/practitioners/
@@ -356,7 +358,7 @@ Per phase of §3a; each phase runs the same four steps (tests red → schema →
 | M1a | 5.5a: its tests of §12 (prescription writes, issuing, the encounter response, the schema checks and triggers of the two tables) written and run red | **Done (2026-12-01):** failures were the missing module, policy function, models and routes |
 | M2a | 5.5a: migration, schema, registry, triggers, error code, writes, issuing at sign, seed, OpenAPI, docs | **Done (2026-12-01)**, with the one e2e failure that predates this work (§17) |
 | M1b / M2b | 5.5b: templates, branch phone, print document, read logging | **Done (2026-12-01)**, §17 |
-| M1c / M2c | 5.5c: signatures, step-up, embedding, ADR-0018 | Same |
+| M1c / M2c | 5.5c: signatures, step-up, embedding, ADR-0018 | **Done (2026-12-01)**, §17 |
 
 ## 15. Decisions (all approved as recommended, 2026-12-01)
 
@@ -428,4 +430,27 @@ Per phase of §3a; each phase runs the same four steps (tests red → schema →
 **Verified (2026-12-01):** `npm run lint`, `format:check`, `tsc --noEmit` and `build` clean; 573 unit and architecture tests green; the whole e2e suite 1369 of 1370 green, the one failure being the `me-profile` test that predates 5.4. In the first full run `auth-security.e2e-spec.ts` "across login, refresh, switch-tenant, password change/reset, setup, invitations and logout" also failed once; it passed alone and in the next full run, and touches nothing of this phase (recorded as a possibly timing-dependent test, not investigated further). `prisma migrate diff` against the migrated test database: empty.
 
 **Not verified:** `npm run db:seed:dev` against the development database; the GitHub Actions run and the Docker `migrate` image; the frontend laying out the print document.
+
+### Phase 5.5c — stored signatures (2026-12-01)
+
+**Built:** migration `20261203000000_practitioner_signatures` (applied to the test and the development databases): the table with its checks, the one-active partial unique index, the column grant, and `prescriptions.signature_id` (composite FK; only once issued); `PractitionerSignature` in the tenant registry and client, its `image` omitted from every query by default; `GET`/`PUT`/`DELETE /practitioners/:profileId/signature`; signing places the active signature when the template embeds one and refuses with the new `422 SIGNATURE_MISSING` when none is stored; the print document of an issued prescription carries the signature (`signatureLine: embedded`) or a line (`wet`); `hasActiveSignature` on the template; audit `practitioner.signature_uploaded` / `_removed`; ADR-0018; a generated sample signature for `doctor@sunrise.test` in the dev seed; `docs/openapi.json` 88 → 91 operations.
+
+**Deviations from this plan, and why:**
+
+1. **The current-password check became a shared service**, `CurrentPasswordService.assertCurrentPassword` in `auth/password/`: the signature upload would have been its third copy (after password change and email change), so both existing flows moved onto it in the same change (their e2e suites green). The practitioners module imports `AuthModule` for it.
+2. **A wrong password does not count toward account lockout** (§7.1 said it did "as `POST /me/password`"; it does not there either). The upload uses the same per-user limit as `POST /me/password`, five attempts per 15 minutes (`UserThrottleGuard`); §7.1 is corrected.
+3. **Field codes:** `INVALID_FORMAT` (not base64, not a PNG), `TOO_LONG` (over 200 KB), `OUT_OF_RANGE` (size), the catalogue's existing codes (§7.1 had named `INVALID_VALUE` / `TOO_LARGE`, which is not a code). A missing `currentPassword` answers `INVALID_TYPE` and `TOO_SHORT`, like `POST /me/password`. The order is: own profile, active profile, image, password (cheap checks first).
+4. **`DELETE` declares `directory.read`** and the service applies "own with `encounters.sign`, or `practitioners.manage`" (the same reason as the template routes in 5.5b); removing when none is stored answers `404`. `GET` and `PUT` declare `encounters.sign`, so a manager gets `403 FORBIDDEN` from the guard and another doctor `403 NOT_PROFILE_OWNER` from the service.
+5. **`hasActiveSignature` is on the template answer** (`GET`/`PUT …/prescription-template`), not on the preview (§5.2): the settings screen of a clinic admin needs it without seeing the image, and the preview is a print document.
+6. **The image check also accepts a `data:image/png;base64,` prefix** (what a canvas gives), and a JPEG data URL holding PNG bytes is refused.
+7. **`createdAt` comes from the app's clock**, as amendment times and `finalizedAt` do, so `uploadedAt` and `retired_at` agree with signing times.
+8. **A dev-only PNG encoder**, `src/dev/sample-signature-png.ts` (Node's `zlib`, no library), draws the seeded scribble and the test images.
+9. **`byte_size` must equal the image's length** (a check constraint beyond §4), so the column cannot lie.
+10. **Tests changed because requirements changed:** the fixtures of `test/prescriptions.e2e-spec.ts` now store a signature for every licensed doctor (otherwise every signed prescription would be refused), the 5.5b print test expects `embedded` with the signature and stays unchanged after the signature is replaced, the 5.5b template-defaults test includes `hasActiveSignature`, and the print-document unit tests pass `signature`. `dev-seed.e2e-spec.ts` expects the seeded prescription's signature and counts signatures in "running again creates nothing new".
+
+**Tests added:** 10 in `test/prescriptions.e2e-spec.ts` (43 in all: store, read, replace, wrong password, bad images, the per-user limit, who may see, store or remove, inactive profile, `hasActiveSignature`, `SIGNATURE_MISSING` and the wet alternative, issuing with the active signature and printing it unchanged after removal, a draft never showing it, log and audit hygiene, no-store); three in `test/clinical-schema.e2e-spec.ts` (checks, one active, foreign keys, the column grant, `signature_id` only once issued); three authorization-matrix rows; `signature-image.spec.ts` (19), three policy tests, two print-document tests.
+
+**Verified (2026-12-01):** `npm run lint`, `format:check`, `tsc --noEmit` and `build` clean; 600 unit and architecture tests green; the whole e2e suite 1397 of 1398 green on the last run, the one failure being the `me-profile` test that predates 5.4. The previous full run also had the intermittent `auth-security.e2e-spec.ts` failure seen once in 5.5b; it passed three times alone and in the next full run, and failed before this phase changed any auth code; recorded as `TODO-LATER L-41`. `prisma migrate diff` against the migrated test database: empty. The local PostgreSQL container had stopped during the work (Docker exit 255) and was started again with `docker compose up -d postgres`; no data was lost.
+
+**Not verified:** `npm run db:seed:dev` against the development database; the GitHub Actions run and the Docker `migrate` image; the frontend drawing, uploading and printing the signature; whether pharmacies accept an embedded signature image (§16 item 5).
 

@@ -33,7 +33,7 @@ const ITEM = {
 };
 
 describe('buildPrescriptionPrintDocument (plans/04-prescriptions §5.4)', () => {
-  it('lays out an issued prescription with its number and a line for the doctor to sign (5.5b)', () => {
+  it('lays out an issued prescription with its number and, without a stored signature, a line to sign by hand', () => {
     expect(
       buildPrescriptionPrintDocument({
         kind: 'issued',
@@ -43,6 +43,7 @@ describe('buildPrescriptionPrintDocument (plans/04-prescriptions §5.4)', () => 
         printDate: '2026-12-07',
         items: [ITEM],
         notes: 'Return after 7 days',
+        signature: null,
       }),
     ).toEqual({
       isDraft: false,
@@ -90,6 +91,7 @@ describe('buildPrescriptionPrintDocument (plans/04-prescriptions §5.4)', () => 
       printDate: '2026-12-08',
       items: [ITEM],
       notes: null,
+      signature: null,
     });
     expect(document).toMatchObject({
       isDraft: true,
@@ -111,6 +113,7 @@ describe('buildPrescriptionPrintDocument (plans/04-prescriptions §5.4)', () => 
         printDate: '2026-12-08',
         items: [ITEM],
         notes: null,
+        signature: null,
       }),
     ).toMatchObject({
       isDraft: false,
@@ -129,7 +132,47 @@ describe('buildPrescriptionPrintDocument (plans/04-prescriptions §5.4)', () => 
         printDate: '2026-12-01',
         items: [ITEM],
         notes: null,
+        signature: null,
       }).paperSize,
     ).toBe('half_letter');
   });
+
+  const SIGNATURE = {
+    imageDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+    widthPx: 400,
+    heightPx: 120,
+  };
+
+  it('places the stored signature on an issued prescription (5.5c)', () => {
+    expect(
+      buildPrescriptionPrintDocument({
+        kind: 'issued',
+        details: DETAILS,
+        prescriptionNumber: 'RX-000007',
+        issuedAt: new Date('2026-12-07T01:00:00Z'),
+        printDate: '2026-12-07',
+        items: [ITEM],
+        notes: null,
+        signature: SIGNATURE,
+      }).footer,
+    ).toMatchObject({ signature: SIGNATURE, signatureLine: 'embedded' });
+  });
+
+  it.each(['draft', 'specimen'] as const)(
+    'never places a signature on a %s, even when one is passed',
+    (kind) => {
+      expect(
+        buildPrescriptionPrintDocument({
+          kind,
+          details: DETAILS,
+          prescriptionNumber: null,
+          issuedAt: null,
+          printDate: '2026-12-07',
+          items: [ITEM],
+          notes: null,
+          signature: SIGNATURE,
+        }).footer,
+      ).toMatchObject({ signature: null, signatureLine: 'none' });
+    },
+  );
 });

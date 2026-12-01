@@ -1,4 +1,4 @@
-// Prescriptions (plans/04-prescriptions.md §4, sub-phases 5.5a and 5.5b). Tenant-owned,
+// Prescriptions (plans/04-prescriptions.md §4, sub-phases 5.5a to 5.5c). Tenant-owned,
 // with composite relations: a row physically cannot point at another clinic's
 // encounter or prescription.
 //
@@ -45,12 +45,15 @@ model Prescription {
   paperSize                  PrescriptionPaperSize? @map("paper_size")
   /// The doctor's hours at the branch, when the template shows them.
   clinicHoursLines           String[]               @default([]) @map("clinic_hours_lines")
+  /// The doctor's signature placed on this prescription (5.5c); null when the template asked for a wet signature, or before 5.5c.
+  signatureId                String?                @map("signature_id") @db.Uuid
 
-  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  encounter       Encounter          @relation(fields: [tenantId, encounterId], references: [tenantId, id], onDelete: Restrict)
-  createdByMember TenantMembership   @relation("PrescriptionCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
-  updatedByMember TenantMembership   @relation("PrescriptionUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  encounter       Encounter              @relation(fields: [tenantId, encounterId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember TenantMembership       @relation("PrescriptionCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember TenantMembership       @relation("PrescriptionUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
   items           PrescriptionItem[]
+  signature       PractitionerSignature? @relation(fields: [tenantId, signatureId], references: [tenantId, id], onDelete: Restrict)
 
   @@unique([tenantId, id])
   @@unique([tenantId, encounterId])
@@ -122,4 +125,36 @@ model PrescriptionTemplate {
   @@unique([tenantId, id])
   @@unique([tenantId, practitionerProfileId])
   @@map("prescription_templates")
+}
+
+/// A practitioner's handwritten signature as an image (plans/04-prescriptions
+/// §4, 5.5c; ADR-0018). Replacing it adds a row and retires the old one, which
+/// stays because issued prescriptions point at it. The runtime role may only
+/// retire a row: it cannot change the image or delete anything (column grant).
+/// At most one active (not retired) row per profile: a partial unique index in
+/// the migration. `image` is never read unless asked for (global `omit`).
+model PractitionerSignature {
+  id                     String    @id @default(uuid(7)) @db.Uuid
+  tenantId               String    @map("tenant_id") @db.Uuid
+  practitionerProfileId  String    @map("practitioner_profile_id") @db.Uuid
+  image                  Bytes
+  contentType            String    @map("content_type")
+  byteSize               Int       @map("byte_size")
+  widthPx                Int       @map("width_px")
+  heightPx               Int       @map("height_px")
+  sha256                 String
+  uploadedByMembershipId String    @map("uploaded_by_membership_id") @db.Uuid
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  retiredAt              DateTime? @map("retired_at") @db.Timestamptz(6)
+  retiredByMembershipId  String?   @map("retired_by_membership_id") @db.Uuid
+
+  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  profile          PractitionerProfile @relation(fields: [tenantId, practitionerProfileId], references: [tenantId, id], onDelete: Restrict)
+  uploadedByMember TenantMembership    @relation("PractitionerSignatureUploadedBy", fields: [tenantId, uploadedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  retiredByMember  TenantMembership?   @relation("PractitionerSignatureRetiredBy", fields: [tenantId, retiredByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  prescriptions    Prescription[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, practitionerProfileId])
+  @@map("practitioner_signatures")
 }

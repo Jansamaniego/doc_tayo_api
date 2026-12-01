@@ -21,6 +21,7 @@ import { InvitationAcceptanceService } from './flows/invitation-acceptance.servi
 import { AuthCookieService } from './session/auth-cookie.service.js';
 import { JwtAuthenticator } from './session/jwt.authenticator.js';
 import { LoginService } from './flows/login.service.js';
+import { CurrentPasswordService } from './password/current-password.service.js';
 import { PasswordHasher } from './password/password-hasher.js';
 import { SwitchTenantService } from './flows/switch-tenant.service.js';
 import { RefreshService } from './session/refresh.service.js';
@@ -61,6 +62,7 @@ import { SessionService } from './session/session.service.js';
     UserTokenService,
     PasswordRecoveryService,
     AccountSetupService,
+    CurrentPasswordService,
     PasswordChangeService,
     EmailChangeService,
     InvitationAcceptanceService,
@@ -78,6 +80,8 @@ import { SessionService } from './session/session.service.js';
     UserTokenService,
     PasswordChangeService,
     EmailChangeService,
+    // Re-checks the password before a stored signature changes (practitioners).
+    CurrentPasswordService,
     JwtModule,
   ],
 })

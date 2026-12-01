@@ -171,6 +171,11 @@ export const ERROR_CODES = {
     message:
       "Only the doctor themselves, or someone who manages practitioners, can do this for a doctor's profile.",
   },
+  SIGNATURE_MISSING: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message:
+      "The doctor's template places a stored signature, and none is stored. Store one, or choose to sign by hand, before signing.",
+  },
   PRESCRIBER_DETAILS_MISSING: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     message:

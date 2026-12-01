@@ -139,6 +139,11 @@ export class PrescriptionPrintService {
         printDate: getBranchDate({ instant: issuedAt, timeZone }),
         items,
         notes: prescription.notes,
+        signature: prescription.signatureId
+          ? await this.prescriberDetails.loadSignatureForPrint(
+              prescription.signatureId,
+            )
+          : null,
       });
     } else {
       const now = this.clock.now();
@@ -162,6 +167,7 @@ export class PrescriptionPrintService {
         printDate: getBranchDate({ instant: now, timeZone }),
         items,
         notes: prescription.notes,
+        signature: null,
       });
     }
     await this.audit.recordAuditEntry(this.db, {
@@ -215,6 +221,7 @@ export class PrescriptionPrintService {
       }),
       items: SPECIMEN_ITEMS,
       notes: null,
+      signature: null,
     });
   }
 }

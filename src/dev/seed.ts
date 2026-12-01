@@ -18,6 +18,8 @@ import { EncounterDiagnosesService } from '../modules/encounters/diagnoses/encou
 import { EncounterPrescriptionService } from '../modules/encounters/prescriptions/encounter-prescription.service.js';
 import type { SavePrescriptionTemplateDto } from '../modules/practitioners/dto/prescription-template.dto.js';
 import { PrescriptionTemplateService } from '../modules/practitioners/prescription-templates/prescription-template.service.js';
+import { PractitionerSignatureService } from '../modules/practitioners/signatures/practitioner-signature.service.js';
+import { createSampleSignaturePng } from './sample-signature-png.js';
 import { EncounterDraftingService } from '../modules/encounters/drafting/encounter-drafting.service.js';
 import { EncounterAmendmentsService } from '../modules/encounters/lifecycle/encounter-amendments.service.js';
 import { EncounterSigningService } from '../modules/encounters/lifecycle/encounter-signing.service.js';
@@ -482,6 +484,11 @@ export async function seedDev(
     },
   });
 
+  await ensureSampleSignature(app, {
+    tenantId,
+    practitionerEmail: DEV_SEED.doctorEmail,
+  });
+
   await ensureSampleAppointments(app, {
     tenantId,
     actingEmail: DEV_SEED.receptionistEmail,
@@ -611,6 +618,43 @@ async function ensureSamplePrescriptionTemplate(
     app.get(PrescriptionTemplateService).savePrescriptionTemplate({
       profileId: profile.id,
       dto: { ...template, version: 0 },
+    }),
+  );
+}
+
+/**
+ * Stores a sample signature for a practitioner who has none (plans/04-
+ * prescriptions 5.5c), as the practitioner, through the real service and the
+ * known password. The image is a generated scribble, plainly no one's
+ * signature. Running it again changes nothing.
+ */
+async function ensureSampleSignature(
+  app: INestApplicationContext,
+  {
+    tenantId,
+    practitionerEmail,
+  }: { tenantId: string; practitionerEmail: string },
+): Promise<void> {
+  const prisma = app.get(PrismaService);
+  const profile = await prisma.practitionerProfile.findFirstOrThrow({
+    where: { tenantId, membership: { user: { email: practitionerEmail } } },
+    select: {
+      id: true,
+      signatures: { where: { retiredAt: null }, select: { id: true } },
+    },
+  });
+  if (profile.signatures.length > 0) return;
+  const sampleSignaturePng = createSampleSignaturePng({
+    widthPx: 480,
+    heightPx: 140,
+  });
+  await runAsMember(prisma, { tenantId, email: practitionerEmail }, () =>
+    app.get(PractitionerSignatureService).replaceSignature({
+      profileId: profile.id,
+      dto: {
+        imageBase64: sampleSignaturePng.toString('base64'),
+        currentPassword: DEV_SEED.password,
+      },
     }),
   );
 }

@@ -3,7 +3,10 @@ import { RequestContext } from '../../../context/request-context.js';
 import type { TenantTransaction } from '../../../prisma/tenant-prisma.service.js';
 import { AuditService } from '../../audit/audit.service.js';
 import { PrescriberDetailsService } from '../../practitioners/prescriber/prescriber-details.service.js';
-import { assertPrescriberDetailsComplete } from '../lifecycle/encounter.policy.js';
+import {
+  assertPrescriberDetailsComplete,
+  resolvePrescriptionSignatureId,
+} from '../lifecycle/encounter.policy.js';
 import {
   buildPrescriptionDetails,
   formatPrescriptionNumber,
@@ -30,7 +33,8 @@ export class PrescriptionIssuingService {
    * Checks the doctor's profile first, then takes the clinic's next number
    * (row-locked, so concurrent signatures get consecutive numbers; a refused
    * signature rolls its number back) and writes the snapshot, the doctor's
-   * template and hours at the branch included (5.5b). A consultation
+   * template and hours at the branch included (5.5b), and the signature in
+   * use at this moment unless the template asks for a hand signature (5.5c). A consultation
    * without a prescription is left alone.
    */
   async issuePrescription(
@@ -50,12 +54,16 @@ export class PrescriptionIssuingService {
         ...PRESCRIPTION_PLACE_AND_PATIENT_SELECT,
       },
     });
-    const { prescriber, template, clinicHoursLines } =
+    const { prescriber, template, clinicHoursLines, activeSignatureId } =
       await this.prescriberDetails.loadPrescriberDetails(tx, {
         membershipId: encounter.practitionerMembershipId,
         branchId: encounter.branchId,
       });
     assertPrescriberDetailsComplete(prescriber);
+    const signatureId = resolvePrescriptionSignatureId({
+      embedSignature: template.embedSignature,
+      activeSignatureId,
+    });
 
     const tenantId = this.context.requireTenant();
     await tx.tenantCounter.createMany({
@@ -73,6 +81,7 @@ export class PrescriptionIssuingService {
       data: {
         prescriptionNumber: formatPrescriptionNumber(counter.value),
         issuedAt,
+        signatureId,
         ...buildPrescriptionDetails({
           onInstant: issuedAt,
           prescriber,
