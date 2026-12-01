@@ -668,6 +668,8 @@ Run on 2026-11-24 in scratch databases and scratch scripts (nothing committed, s
 
 **Not verified:** the GitHub Actions run and the Docker `migrate` image with the new migration; search latency through the built endpoint on a large data set.
 
+**Fixed later (2026-12-01, after the ICD-10 lookup):** the name search and the possible-duplicates check normalised the search text with `regexp_replace(..., '\s+', ...)` written inside a tagged template, which reaches SQL as `'s+'`: every `s` became a space before matching. Fuzzy matches usually still worked ("Maria Santos"), but a prefix such as "sant" found nothing, and an exact "Jesus Sisson" on the same birth date was not reported as a possible duplicate. The regex is now written `'\\s+'`; regression tests in `patients.e2e-spec.ts` cover both. `patients.search_name` itself (built by the migration's SQL) was always right, so no data changes.
+
 ### Sub-phase 5.2, first half — practitioners and directory (§6.2), 2026-11-25
 
 **Built and verified:** migration `20261125000100_practitioners`; `practitioners.prisma`; `modules/practitioners/` (`profiles/`, `schedules/`, `directory/`, `dto/`, two controllers); the six endpoints of §6.2; `GET /me` `practitionerProfileId`; `no-store` on `/directory`; both models in the tenant client and registry; sample practitioners in the dev seed; the clinical guide. Tests: `schedule-blocks.spec.ts`, `practitioners.e2e-spec.ts` (58), the practitioner parts of `clinical-schema` and `dev-seed`, six authorization-matrix rows. The services catalog (§6.3) followed on 2026-11-26 (below).
@@ -723,7 +725,7 @@ Built and verified: the global `icd10_codes` table (migration `20261204000000_ic
 5. **Text shaped like a code that starts no code** (`B12`, `A1C`) falls back to the description search, so "vitamin B12" style words still work.
 6. **`modules/reference` joins the unscoped-Prisma allow-list** (architecture test): the table is global, like the permission catalog; the runtime role's read-only grant is the backstop.
 
-**Found while building, not part of this change:** `src/prisma/patient-name-search.ts` (5.1) writes `'\s+'` inside a tagged template, which reaches SQL as `'s+'`, so the search text loses every `s` before the trigram match ("Jose Santos" is searched as "jo e  anto "). The ICD-10 query uses `'\\s+'`. Reported to the product owner; not changed here.
+**Found while building:** `src/prisma/patient-name-search.ts` (5.1) wrote `'\s+'` inside a tagged template, which reaches SQL as `'s+'`, so the search text lost every `s` before matching. The ICD-10 query uses `'\\s+'`; the patient search was fixed right after, in its own change (see 5.1 below, "Fixed later").
 
 **Measured** (local Docker PostgreSQL 17, the full 2026 list of 98 186 codes): loading takes about 6 s; a code-prefix search about 5 ms; description searches 1–11 ms, except common multi-word text such as "fracture of femur" (about 0.4 s). Abbreviations (`UTI`) find nothing useful. Both are `TODO-LATER L-42`.
 

@@ -758,6 +758,16 @@ describe('patients (real PostgreSQL)', () => {
       expect(namesOf(ranked.body)[0]).toBe('Maria Santos');
     });
 
+    // Regression: the search text once lost every "s" before matching
+    // ('\s+' in a tagged template reaches SQL as 's+').
+    it.each(['sant', 'Santos', 'maria  sant'])(
+      'keeps the letter s in the search text (%j finds Maria Santos)',
+      async (q) => {
+        const res = await search(asOwnerA(), { q }).expect(200);
+        expect(namesOf(res.body)[0]).toBe('Maria Santos');
+      },
+    );
+
     it.each(['P-000002', 'p-2', 'P000002', ' p-0002 '])(
       'finds one patient by the number %j',
       async (q) => {
@@ -950,6 +960,25 @@ describe('patients (real PostgreSQL)', () => {
       }).expect(200);
       expect(res.body.data).toHaveLength(1);
       expect(res.body.data[0].reason).toBe('similar_name_same_birth_date');
+    });
+
+    // Regression: the letter s was dropped from the name before comparing.
+    it('finds a name full of s: the same name on the same birth date', async () => {
+      await create(asOwnerA(), {
+        firstName: 'Jesus',
+        lastName: 'Sisson',
+        birthDate: '1985-03-03',
+      });
+      const res = await duplicates(asOwnerA(), {
+        firstName: 'Jesus',
+        lastName: 'Sisson',
+        birthDate: '1985-03-03',
+      }).expect(200);
+      expect(res.body.data).toHaveLength(1);
+      expect(res.body.data[0]).toMatchObject({
+        reason: 'similar_name_same_birth_date',
+        patient: { firstName: 'Jesus', lastName: 'Sisson' },
+      });
     });
 
     it('the same name on another birth date is a different person', async () => {

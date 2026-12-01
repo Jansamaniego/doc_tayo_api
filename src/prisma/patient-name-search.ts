@@ -21,7 +21,8 @@ const ESCAPED_UNDERSCORE = '\\_';
  *
  * The search text is normalised by the DATABASE with the same expression that
  * builds `patients.search_name` (lower case, no accents, single spaces), so the
- * two always agree.
+ * two always agree. The regex is written `\\s+`: in a tagged template a lone
+ * `\s` reaches SQL as a plain `s`.
  */
 @Injectable()
 export class PatientNameSearch {
@@ -51,7 +52,7 @@ export class PatientNameSearch {
       { id: string; total_items: number }[]
     >`
       WITH search AS (
-        SELECT lower(immutable_unaccent(regexp_replace(btrim(${searchText}), '\s+', ' ', 'g'))) AS normalized
+        SELECT lower(immutable_unaccent(regexp_replace(btrim(${searchText}), '\\s+', ' ', 'g'))) AS normalized
       ), pattern AS (
         SELECT normalized,
                replace(replace(replace(normalized, ${BACKSLASH}, ${ESCAPED_BACKSLASH}), '%', ${ESCAPED_PERCENT}), '_', ${ESCAPED_UNDERSCORE}) AS escaped
@@ -87,7 +88,7 @@ export class PatientNameSearch {
     const tenantId = this.context.requireTenant();
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       WITH search AS (
-        SELECT lower(immutable_unaccent(regexp_replace(btrim(${searchText}), '\s+', ' ', 'g'))) AS normalized
+        SELECT lower(immutable_unaccent(regexp_replace(btrim(${searchText}), '\\s+', ' ', 'g'))) AS normalized
       )
       SELECT patient.id
         FROM patients patient CROSS JOIN search
