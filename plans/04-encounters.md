@@ -47,7 +47,7 @@ A doctor and a nurse can run a consultation from arrival to signature:
 
 **Out:**
 - **Prescriptions and the prescriber snapshot** (5.5, parent §6.6). The sign transaction leaves a marked place for the snapshot (§8); 5.5 fills it.
-- **ICD-10 lookup** (5.5, only with D8). Until then a code is free text checked for format only.
+- **ICD-10 lookup** (built in 5.5: `GET /icd10-codes`, ADR-0019). A diagnosis code stays checked for format only, never against the list.
 - Attachments, dangerous-drug prescriptions (parent §3.2, D14).
 - A reminder or list for drafts left unsigned at the end of the day beyond the `status=draft` filter of §5.1: `TODO-LATER L-33` (E14).
 - Backdated consultations (paper records): `TODO-LATER L-34` (E14); 5.4a handles older history if approved (its H5).
@@ -77,7 +77,7 @@ Indexes: `(tenant_id, patient_id, started_at DESC)` (history), `(tenant_id, prac
 
 **`vital_signs`**: `encounter_id` (composite FK), `measured_at`, `systolic_mmhg?`, `diastolic_mmhg?`, `heart_rate_bpm?`, `respiratory_rate?` (int), `temperature_c numeric(4,1)?`, `oxygen_saturation_pct?` (int), `weight_kg numeric(5,2)?`, `height_cm numeric(5,1)?`, `recorded_by_membership_id`. Checks: the ranges of parent §7.6; systolic and diastolic both or neither, and systolic > diastolic; at least one measurement. Index `(tenant_id, encounter_id, measured_at)`.
 
-**`diagnoses`**: `encounter_id`, `icd10_code?`, `description` (non-blank, at most 500), `is_primary` (default false), `created_by_membership_id`, `updated_by_membership_id`. Checks: ICD-10 format `^[A-Z][0-9]{2}(\.[0-9A-Z]{1,4})?$` (stored upper case). Partial unique index `(tenant_id, encounter_id) WHERE is_primary`: at most one primary.
+**`diagnoses`**: `encounter_id`, `icd10_code?`, `description` (non-blank, at most 500), `is_primary` (default false), `created_by_membership_id`, `updated_by_membership_id`. Checks: ICD-10 format, built as `^[A-Z][0-9]{2}(\.[0-9A-Z]{1,4})?$` and widened in 5.5 to the ICD-10-CM shapes `^[A-Z]([0-9][0-9A-Z]|[A-Z][0-9])(\.[0-9A-Z]{1,4})?$` (migration `20261204000000_icd10_codes`, ADR-0019) (stored upper case). Partial unique index `(tenant_id, encounter_id) WHERE is_primary`: at most one primary.
 
 **`encounter_amendments`**: `encounter_id`, `text` (non-blank, at most 5 000), `reason` (non-blank, at most 500), `author_membership_id`, `created_at`. Index `(tenant_id, encounter_id, created_at)`.
 

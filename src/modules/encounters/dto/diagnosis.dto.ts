@@ -11,13 +11,12 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { Trim } from '../../../common/validation/trim.js';
+import { ICD10_CODE_PATTERN } from '../../reference/icd10/icd10-code.js';
 import { EncounterIdParams } from './encounter.dto.js';
 
-/** As the WHO prints it: a letter, two digits, an optional dot and up to four more. */
-const ICD10_CODE = /^[A-Z][0-9]{2}(\.[0-9A-Z]{1,4})?$/;
 const MAX_DESCRIPTION_LENGTH = 500;
 const ICD10_DESCRIPTION =
-  'Optional until the ICD-10 lookup arrives (5.5); checked for format only. Sent in any case, stored in capitals.';
+  'Optional. Checked for format only, not against the code list (pick one with `GET /icd10-codes`). Sent in any case, stored in capitals.';
 
 /** Trimmed and in capitals, so `j06.9 ` is stored as `J06.9`. */
 const NormaliseIcd10Code = () =>
@@ -50,7 +49,7 @@ export class AddDiagnosisDto {
   })
   @NormaliseIcd10Code()
   @IsOptional()
-  @Matches(ICD10_CODE)
+  @Matches(ICD10_CODE_PATTERN)
   icd10Code?: string | null;
 
   @ApiPropertyOptional({
@@ -81,7 +80,7 @@ export class ChangeDiagnosisDto {
   })
   @NormaliseIcd10Code()
   @IsOptional()
-  @Matches(ICD10_CODE)
+  @Matches(ICD10_CODE_PATTERN)
   icd10Code?: string | null;
 
   @ApiPropertyOptional({

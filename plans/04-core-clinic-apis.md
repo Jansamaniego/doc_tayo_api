@@ -1,7 +1,7 @@
 # Plan 04 — Core Clinic Management APIs (Master Plan Phase 5)
 
 > **Parent:** [`../plan.md`](../plan.md) (source of truth). This plan implements **Phase 5 — Core Clinic Management APIs** only.
-> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**, as are **5.3 (appointments, §6.4; M5; [`04-appointments.md`](04-appointments.md))** and **5.4 (encounters, §6.5; M6; [`04-encounters.md`](04-encounters.md), decisions E1–E14 approved 2026-11-29)**; 5.5 is **in progress**: its prescription half is detailed in the child plan [`04-prescriptions.md`](04-prescriptions.md) (decisions P1–P15 approved 2026-12-01), which extends it with prescription templates and stored signatures and splits it into 5.5a, 5.5b and 5.5c; **5.5a (writing and issuing prescriptions), 5.5b (templates, branch phone, printing) and 5.5c (stored signatures) are implemented (2026-12-01)**; the ICD-10 lookup is still a plan. A further sub-phase **5.4a (patient clinical summary: allergies, conditions, medications, history)** is **proposed and awaiting approval** in [`04-clinical-history.md`](04-clinical-history.md); until it is approved, the body below does not include it. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
+> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**, as are **5.3 (appointments, §6.4; M5; [`04-appointments.md`](04-appointments.md))** and **5.4 (encounters, §6.5; M6; [`04-encounters.md`](04-encounters.md), decisions E1–E14 approved 2026-11-29)**; 5.5 is **in progress**: its prescription half is detailed in the child plan [`04-prescriptions.md`](04-prescriptions.md) (decisions P1–P15 approved 2026-12-01), which extends it with prescription templates and stored signatures and splits it into 5.5a, 5.5b and 5.5c; **5.5a (writing and issuing prescriptions), 5.5b (templates, branch phone, printing) and 5.5c (stored signatures) are implemented (2026-12-01)**, and so is **the ICD-10 lookup (§6.7; D8 approved 2026-12-01 with the ICD-10-CM list, ADR-0019)**, which completes 5.5; 5.6 (completion) remains. A further sub-phase **5.4a (patient clinical summary: allergies, conditions, medications, history)** is **proposed and awaiting approval** in [`04-clinical-history.md`](04-clinical-history.md); until it is approved, the body below does not include it. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
 > **Builds on:** [`01-multitenancy.md`](01-multitenancy.md), [`02-authentication.md`](02-authentication.md) and [`03-user-management-and-authorization.md`](03-user-management-and-authorization.md) (all implemented).
 
 Statements marked **(verified)** were checked against the repository or the development database on 2026-11-24. Everything else is a design decision, or an assumption the M1 spike must confirm (§16).
@@ -57,7 +57,7 @@ The work is split into **six sub-phases** (§3.3), each usable by the frontend o
 - **Services catalog:** name, default duration, price.
 - **Appointments:** book (scheduled or walk-in), reschedule, cancel, check in, no-show, complete; double booking made impossible by an exclusion constraint; idempotent booking; day and range queries in the branch's time zone.
 - **Encounters (consultations):** start, intake (chief complaint, vital signs), SOAP notes with server-side draft saving, diagnoses (ICD-10 coded where possible), prescriptions, sign (finalize), amend, void a draft; medical-record read logging; a database-level immutability backstop.
-- **ICD-10 code lookup** (if D8 is approved with a data source).
+- **ICD-10 code lookup** (D8, approved with the ICD-10-CM list; built in 5.5).
 - **Optimistic locking** (`version`) on patients, appointments and encounters.
 - **Contract fixes the clinical screens need:** path parameters in the OpenAPI document (D-30) and an optional expected-clinic header (D-1).
 - **Dev seed:** sample patients, a practitioner profile and schedule for `doctor@sunrise.test`, services, and today's appointments.
@@ -91,7 +91,7 @@ Each sub-phase ends with its tests green, its endpoints in `docs/openapi.json`, 
 | 5.3 Appointments **(done)** | M5 | Booking, transitions, exclusion constraint, day and range queries | 7 Appointments |
 | 5.4a Clinical summary (**proposed**, [`04-clinical-history.md`](04-clinical-history.md)) | M5a | Allergies, problem list, medications, past/family/social history, one logged summary read; moves `patients.allergies` out of the patient API | 8 Consultations |
 | 5.4 Encounters **(done)** ([`04-encounters.md`](04-encounters.md)) | M6 | Start, intake, vitals, notes, diagnoses, sign, amend, void, read logging, immutability trigger | 8 Consultations |
-| 5.5 Prescriptions and ICD-10 ([`04-prescriptions.md`](04-prescriptions.md) for prescriptions) | M7 | Prescriptions with an issue-time snapshot, per-practitioner prescription templates, stored signatures, a print document; ICD-10 lookup (D8) | 8 Consultations |
+| 5.5 Prescriptions and ICD-10 **(done)** ([`04-prescriptions.md`](04-prescriptions.md) for prescriptions) | M7 | Prescriptions with an issue-time snapshot, per-practitioner prescription templates, stored signatures, a print document; ICD-10 lookup (D8, ICD-10-CM) | 8 Consultations |
 | 5.6 Completion | M8–M9 | Dev seed, authorization matrix, isolation matrix, docs, plan sync | — |
 
 ---
@@ -116,7 +116,7 @@ One Prisma schema file per domain (master plan §6.1): `patients.prisma`, `pract
 | `prescriptions` | `encounter_id`, `notes?`, and a **snapshot** filled at sign time: prescription number, prescriber, clinic and branch, patient block, template lines, signature reference (full list: [`04-prescriptions.md`](04-prescriptions.md) §4) | One per encounter for now (`UNIQUE(tenant_id, encounter_id)`); items are the list. Also `practitioner_signatures` and `prescription_templates` (same child plan). |
 | `prescription_items` | `prescription_id`, `position`, `generic_name`, `brand_name?`, `strength?` (e.g. "500 mg"), `dosage_form?`, `quantity?`, `instructions` (the "sig"), `duration?` | `UNIQUE(tenant_id, prescription_id, position)`. |
 | `encounter_amendments` | `encounter_id`, `text` (at most 5 000), `reason`, `author_membership_id` | Append-only; only on a signed encounter (trigger). **Built in 5.4.** |
-| `icd10_codes` (global, only with D8) | `code` (PK), `description`, `searchable` (normalised) | Read-only reference data, loaded by a script; trigram index on `searchable`. |
+| `icd10_codes` (global) | `code` (PK, with its dot), `description`, `is_complete`, `searchable` (generated: lower case, no accents, single spaces) | Read-only reference data (the runtime role has only `SELECT`), the ICD-10-CM list loaded by `npm run icd10:load` with the owner role; GIN trigram indexes on `searchable` and `code`; code-format and non-blank checks. **Built in 5.5** (ADR-0019). |
 | `idempotency_keys` (**built in 5.0**, global) | `key` (text, primary key: the package's `<clinicId>:<userId>` scope plus the client's key), `owner` (text, the package's per-attempt fencing token), `fingerprint`, `response` (serialized JSON, text), `expires_at`, `created_at` | A check constraint makes a row either a lock (owner, no response) or a finished record (response, no owner). **No `tenant_id` column and not in the tenant registry**: the scope is part of the key. `PostgresIdempotencyStore` (§7.5). Index on `expires_at` for the nightly cleanup. |
 
 `created_by_membership_id` / `updated_by_membership_id` follow master plan §6.1 (audit columns on clinical records) and are composite FKs to `tenant_memberships`.
@@ -130,7 +130,7 @@ One Prisma schema file per domain (master plan §6.1): `patients.prisma`, `pract
 - `CREATE EXTENSION IF NOT EXISTS pg_trgm;`, `btree_gist` and `unaccent` (all *trusted* extensions since PostgreSQL 13, so the database owner role can create them without superuser rights; **spike S1 confirmed** on 16 and 17 with `doctayo_owner`; **built in 5.0**, migration `clinical_foundations`).
 - `immutable_unaccent(text)`, the `IMMUTABLE` wrapper PostgreSQL needs to allow `unaccent` in a generated column or index (**built in 5.0**).
 - The appointment exclusion constraint (§7.4).
-- The composite GiST trigram index `(tenant_id, search_name gist_trgm_ops)` on the patient's normalised name, and a trigram index on `icd10_codes.searchable`.
+- The composite GiST trigram index `(tenant_id, search_name gist_trgm_ops)` on the patient's normalised name, and GIN trigram indexes on `icd10_codes.searchable` and `icd10_codes.code` (5.5).
 - Check constraints (ranges, one primary diagnosis, ICD-10 format).
 - The immutability triggers on clinical tables (§7.7).
 - `REVOKE DELETE` from the runtime role on `encounters`, `encounter_amendments` and `appointments` (draft child rows stay deletable; the trigger guards them).
@@ -155,7 +155,7 @@ Thirteen new keys. Owners and clinic admins get the administrative ones; **clini
 | `encounters.intake` | | | yes | yes | | start an encounter, chief complaint, vital signs |
 | `encounters.document` | | | yes | | | SOAP notes, diagnoses, prescriptions |
 | `encounters.sign` | | | yes | | | sign (finalize), amend, void a draft |
-| `reference.read` | yes | yes | yes | yes | yes | ICD-10 lookup (only with D8) |
+| `reference.read` | yes | yes | yes | yes | yes | ICD-10 lookup (`GET /icd10-codes`, 5.5) |
 
 Rules on top of permissions (pure policies, §7.8): only the encounter's own practitioner signs it; amendments by any holder of `encounters.sign`, with the author recorded; nothing changes on a finalized or voided encounter.
 
@@ -250,11 +250,13 @@ The history row already carries the chief complaint and all diagnoses, which the
 | `DELETE /encounters/:encounterId/prescription` | `encounters.document` | Only while `draft`. |
 | `GET /encounters/:encounterId/prescription/print` | `encounters.read` | The print document: a draft preview without signature or number, or the signed snapshot with the signature. **Logged.** |
 
-### 6.7 Reference data (`modules/reference`) — sub-phase 5.5, only with D8
+### 6.7 Reference data (`modules/reference`) — sub-phase 5.5 (built; ADR-0019)
 
 | Method and path | Permission | Notes |
 |---|---|---|
-| `GET /icd10-codes?q=` | `reference.read` | Up to 20 matches by code prefix or description (trigram). |
+| `GET /icd10-codes?q=` | `reference.read` | `q` 2–100 characters. Up to 20 matches `{ code, description, isComplete }`. The start of a code (dot optional) matches by prefix, shortest first; anything else, or a code shape that starts no code, matches description words (containing the text, then trigram word similarity; accents and case ignored). An empty list when nothing matches or no list is loaded. |
+
+The list is ICD-10-CM (D8), loaded from the CDC's order file by `npm run icd10:load` (§19). Diagnosis codes stay checked for format only, not against the list.
 
 ### 6.8 Mass assignment
 
@@ -431,7 +433,9 @@ src/modules/
   encounters/        encounters.module.ts, encounters.controller.ts, dto/,
                      drafting/, vital-signs/, diagnoses/, prescriptions/, signing/ (sign, amend, void),
                      history/ (reads + read logging), encounter.policy.ts (+ spec)
-  reference/         (D8) icd10.controller.ts, icd10.service.ts, load-icd10.ts (script)
+  reference/         (built in 5.5) icd10-codes.controller.ts, reference.module.ts, dto/; icd10/ (icd10-code.ts,
+                     icd10-search-text.ts, icd10-order-file.ts, icd10-code-search.service.ts, load-icd10-codes.ts);
+                     the script is scripts/db/load-icd10.mjs
   idempotency/       (built in 5.0) idempotency.module.ts (ApiIdempotencyModule: package wiring, scope, storeIf),
                      postgres-idempotency.store.ts; added to the unscoped-Prisma allow-list like `mail`
 src/common/
@@ -537,7 +541,7 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 | M4 | **5.2 Practitioners, directory, services** | §12.4 green; guide updated. **Done:** practitioners and directory 2026-11-25, services 2026-11-26 ([`04-services-catalog.md`](04-services-catalog.md)) |
 | M5 | **5.3 Appointments** | **Done (2026-11-27).** §12.5 green; guide updated ([`04-appointments.md`](04-appointments.md) §15) |
 | M6 | **5.4 Encounters** (without prescriptions) | **Done (2026-11-29).** §12.6 except prescriptions green; immutability part of §12.1 green ([`04-encounters.md`](04-encounters.md) §17) |
-| M7 | **5.5 Prescriptions and ICD-10** (ICD-10 only with D8; prescriptions per [`04-prescriptions.md`](04-prescriptions.md) §14) | §12.6 prescriptions and [`04-prescriptions.md`](04-prescriptions.md) §12 green. **5.5a, 5.5b and 5.5c done (2026-12-01)**; ICD-10 open |
+| M7 | **5.5 Prescriptions and ICD-10** (ICD-10 only with D8; prescriptions per [`04-prescriptions.md`](04-prescriptions.md) §14) | §12.6 prescriptions and [`04-prescriptions.md`](04-prescriptions.md) §12 green. **Done (2026-12-01)**: 5.5a, 5.5b, 5.5c and the ICD-10 lookup |
 | M8 | Completion: the dev seed, authorization matrix and isolation matrix were extended sub-phase by sub-phase (§3.3); here they are reviewed as a whole, the seed is re-run twice, and log hygiene is added | §12.8–§12.11 green; `npm run db:seed:dev` twice creates nothing new |
 | M9 | Docs (§15) and plan sync (`plan.md` and §19 "As Built") | Lint, format, typecheck, unit, e2e and Docker build green |
 
@@ -585,7 +589,7 @@ Run on 2026-11-24 in scratch databases and scratch scripts (nothing committed, s
 - **D5 — Schedules and availability are informational; booking outside the schedule is allowed.** Front desks book overtime and special cases. Alternative: refuse bookings outside the schedule (needs an override flag and more rules).
 - **D6 — Idempotency through `@nestjs/idempotency` if spike S3 is positive, otherwise our own interceptor and table. (Applied in 5.0: S3 was positive; ADR-0016.)** Alternative: no idempotency in Phase 5 (the duplicate-patient check helps, but double taps would still book twice).
 - **D7 — (Applied in 5.0.) Add `X-Expected-Tenant-Id` (frontend D-1) now**, before clinical writes exist. Alternative: rely on the client's own checks.
-- **D8 — ICD-10 lookup: build the table, search endpoint and a loader script that reads a CSV the product owner supplies;** commit no code list until its licence is confirmed (the WHO ICD-10 that PhilHealth uses is licensed; the US ICD-10-CM is public domain but differs). Diagnoses work without it (free text and an optional code). Alternative: skip the lookup in Phase 5.
+- **D8 — ICD-10 lookup: build the table, search endpoint and a loader script that reads a file the product owner supplies;** commit no code list (the WHO ICD-10 that PhilHealth uses is licensed; the US ICD-10-CM is published free by the CDC but differs). Diagnoses work without it (free text and an optional code). Alternative: skip the lookup in Phase 5. **(Approved 2026-12-01 with the ICD-10-CM list; built in 5.5, ADR-0019. The loader reads the CDC's order file, not a CSV: §19.)**
 - **D9 — Medical-record reads are logged synchronously, and a failed log fails the read;** every draft save is audited (settled for 5.4 by plans/04-encounters E12, approved 2026-11-29: one row per save that changed something). (Applied in 5.4: ADR-0017.) Alternative: log reads asynchronously (faster, but a record could be read unlogged), or coalesce draft-save audit rows.
 - **D10 — (Applied in 5.0.) Add `@date-fns/tz`** for branch-day intervals. Alternative: compute the interval in SQL with `AT TIME ZONE` (no dependency, but raw SQL in the query module).
 - **D11 — Money as a decimal string (`"500.00"`), currency fixed to `PHP`** (frontend D-12). Alternative: integer centavos.
@@ -704,5 +708,23 @@ Built and verified: each doctor's prescription template (`GET`/`PUT /practitione
 
 ### Sub-phase 5.5c — stored signatures (part of M7), 2026-12-01
 
-Built and verified: each doctor's stored signature (`GET`/`PUT`/`DELETE /practitioners/:profileId/signature`; only the doctor sees or stores it, with the password again; a manager may only remove it), placed on prescriptions signed while the template embeds it, refused with `SIGNATURE_MISSING` when none is stored, and printed from the signature the prescription was issued with (ADR-0018). The prescription half of 5.5 is complete; the ICD-10 lookup (§6.7, D8) remains. Details and deviations (a shared `CurrentPasswordService`; a wrong password is throttled, not counted toward lockout): [`04-prescriptions.md`](04-prescriptions.md) §17.
+Built and verified: each doctor's stored signature (`GET`/`PUT`/`DELETE /practitioners/:profileId/signature`; only the doctor sees or stores it, with the password again; a manager may only remove it), placed on prescriptions signed while the template embeds it, refused with `SIGNATURE_MISSING` when none is stored, and printed from the signature the prescription was issued with (ADR-0018). The prescription half of 5.5 is complete; the ICD-10 lookup (§6.7, D8) followed the same day (below). Details and deviations (a shared `CurrentPasswordService`; a wrong password is throttled, not counted toward lockout): [`04-prescriptions.md`](04-prescriptions.md) §17.
 
+### Sub-phase 5.5 — ICD-10 lookup (completes M7), 2026-12-01
+
+Built and verified: the global `icd10_codes` table (migration `20261204000000_icd10_codes`), `GET /icd10-codes?q=` (`reference.read`), `modules/reference`, and `npm run icd10:load -- <file>`, which loads the CDC's ICD-10-CM order file with the owner role. ADR-0019. Tests: unit (`icd10-code`, `icd10-search-text`, `icd10-order-file`, against a 50-line fixture of real 2026 lines in `test/fixtures/`), `test/icd10-codes.e2e-spec.ts` (search, validation, access for every role, loading, table grants and checks), one authorization-matrix row, and diagnosis-format cases in `encounters` and `clinical-schema`.
+
+**Deviations from this plan, and why:**
+
+1. **The list is ICD-10-CM** (the product owner's choice for D8), so the code format changes: the 2026 file has codes with a letter in the **third** place (`C4A.0`, 594 lines) and, new in 2026, in the **second** (`QA0.0101`, 20 lines). The shared `ICD10_CODE_PATTERN` (`modules/reference/icd10/icd10-code.ts`) accepts these three shapes, and the migration widens `diagnoses_icd10_code_check` to match, so a code picked from the search can be saved. `XYZ` and the other refused shapes stay refused.
+2. **The loader reads the CDC's fixed-column order file**, not a CSV: that is the file the CDC publishes, so nobody has to convert it. It refuses the whole file, naming the line, on anything unexpected, and replaces the table in one transaction, then runs `ANALYZE` (the runtime role cannot). The file is not committed (about 98 000 codes, 25 MB).
+3. **`is_complete`** (not in the drafted columns) carries the file's "valid for submission" flag, so the frontend can tell a heading (`J06`) from a complete code (`J06.9`).
+4. **Code-prefix search uses a GIN trigram index on `code`**, not a `text_pattern_ops` btree: Prisma does not keep the btree operator class in sync (`migrate diff` was not empty), and the trigram index also serves `LIKE 'J06%'`.
+5. **Text shaped like a code that starts no code** (`B12`, `A1C`) falls back to the description search, so "vitamin B12" style words still work.
+6. **`modules/reference` joins the unscoped-Prisma allow-list** (architecture test): the table is global, like the permission catalog; the runtime role's read-only grant is the backstop.
+
+**Found while building, not part of this change:** `src/prisma/patient-name-search.ts` (5.1) writes `'\s+'` inside a tagged template, which reaches SQL as `'s+'`, so the search text loses every `s` before the trigram match ("Jose Santos" is searched as "jo e  anto "). The ICD-10 query uses `'\\s+'`. Reported to the product owner; not changed here.
+
+**Measured** (local Docker PostgreSQL 17, the full 2026 list of 98 186 codes): loading takes about 6 s; a code-prefix search about 5 ms; description searches 1–11 ms, except common multi-word text such as "fracture of femur" (about 0.4 s). Abbreviations (`UTI`) find nothing useful. Both are `TODO-LATER L-42`.
+
+**Not verified:** loading in Docker or CI; the frontend typeahead; whether clinicians accept ICD-10-CM codes where PhilHealth uses WHO ICD-10 (plan.md §15 item 8). The licence statement (free of charge, treated as public domain by D8) was not checked for use outside the US.

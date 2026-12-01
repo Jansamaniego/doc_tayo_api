@@ -2,7 +2,7 @@
 
 For the people (or AI agent) building the DocTayo web app's consultation screens (frontend Phase 10). Read [frontend-integration.md](frontend-integration.md) first for sign-in, tokens, clinic selection, errors and conventions, and the "Rules that apply to every clinical request" in [clinical-integration.md](clinical-integration.md). **The exact request and response shapes are in [openapi.json](openapi.json)** (tags `encounters` and `practitioners`; 91 operations in total). This guide covers what that file cannot say: which call each screen makes, the rules behind each answer, and what to show for each error.
 
-The API calls a consultation an **encounter**: one time a patient is seen. Paths below leave out the `/api/v1` prefix. Writing a prescription is available since backend sub-phase 5.5a ([part F](#f-the-prescription)), printing it with each doctor's header and footer since 5.5b ([part G](#g-printing-a-prescription), [part H](#h-prescription-settings)), and the doctor's stored signature on it since 5.5c ([part I](#i-the-doctors-signature)); the ICD-10 code search follows ([Not available yet](#not-available-yet)).
+The API calls a consultation an **encounter**: one time a patient is seen. Paths below leave out the `/api/v1` prefix. Writing a prescription is available since backend sub-phase 5.5a ([part F](#f-the-prescription)), printing it with each doctor's header and footer since 5.5b ([part G](#g-printing-a-prescription), [part H](#h-prescription-settings)), and the doctor's stored signature on it since 5.5c ([part I](#i-the-doctors-signature)), and the ICD-10 code search for diagnoses since 5.5 ([part J](#j-icd-10-code-search)).
 
 | Part | Screens | Calls |
 |---|---|---|
@@ -97,7 +97,7 @@ From the appointment page or the day view, for an appointment that is `checked_i
 
 `POST /encounters/:id/diagnoses` with `{ description, icd10Code?, isPrimary? }`; `PATCH …/diagnoses/:diagnosisId` with any of those (`icd10Code: null` clears the code); `DELETE …/diagnoses/:diagnosisId`. All need `encounters.document` and a draft, and answer with the whole consultation.
 
-- `icd10Code` is checked for format only until the code search arrives (5.5): a letter, two digits, an optional dot and up to four more (`J06.9`, `A90`). It is stored in capitals, so `j06.9` is fine. A bad one is `400 INVALID_FORMAT` on `icd10Code`.
+- `icd10Code` is checked for format only, never against the code list: a letter; then two digits, a digit and a letter, or a letter and a digit; then an optional dot and up to four more (`J06.9`, `A90`, `C4A.0`, `S72.001A`, `QA0.0101`). It is stored in capitals, so `j06.9` is fine. A bad one is `400 INVALID_FORMAT` on `icd10Code`. Offer the code search ([part J](#j-icd-10-code-search)) to fill it.
 - **One primary:** marking a diagnosis primary moves the flag from the current one; you never need to clear it first.
 - At most 20 per consultation (`409 CONFLICT`).
 
@@ -172,6 +172,15 @@ Each doctor stores an image of their handwritten signature once; it is then plac
 - **Signing:** when the doctor's template places the signature and none is stored, signing a consultation with a prescription is refused with `422 SIGNATURE_MISSING`; nothing is signed. Lead the doctor to store one, or to switch the template to a hand signature.
 - Never cache or keep the image: the API answers `Cache-Control: no-store`; do not put it in local storage.
 
+## J. ICD-10 code search
+
+`GET /icd10-codes?q=` (`reference.read`, held by every role) answers up to 20 matches, best first: `{ data: [{ code, description, isComplete }] }`. Use it as a typeahead on the diagnosis form (debounce about 250 ms) and put the chosen `code` in `icd10Code`; keep the doctor's own wording in `description` if they prefer it.
+
+- **What it searches:** the **ICD-10-CM** list (the US clinical modification of ICD-10, 2026 release), not the WHO ICD-10 that PhilHealth uses: most common codes are the same, but ICD-10-CM has more detail (up to seven characters) and some codes of its own (ADR-0019).
+- **What `q` can be:** the start of a code, with or without its dot (`j06`, `J069`, `c4a`): that code and the ones below it, shortest first. Anything else is words of the description (`dengue`, `upper respiratory`, `type 2 diabetes`), in any case, accents ignored, typing errors tolerated (`hypertensoin`). Abbreviations (`UTI`) find nothing useful (`TODO-LATER L-42`). 2 to 100 characters, otherwise `400 VALIDATION_FAILED` (`TOO_SHORT`, `TOO_LONG`, `REQUIRED` on `q`).
+- **`isComplete: false`** marks a heading with more specific codes below it (`J06`, "Acute upper respiratory infections of multiple and unspecified sites"). Show it, but suggest a complete code.
+- **Empty list:** nothing matched, or the list has not been loaded on that server (`npm run icd10:load`, see the README). The diagnosis form works without it.
+
 ---
 
 ## Changes to existing screens
@@ -198,6 +207,5 @@ Their messages are in [error-codes.md](error-codes.md).
 
 ## Not available yet
 
-- The **ICD-10 code search**: backend sub-phase 5.5. Diagnoses work without it (free text and an optional code).
 - Attachments (scans, lab results): not planned in Phase 5. Dangerous-drug (S2) prescriptions and the special yellow form: `TODO-LATER L-36`.
 - A reminder for consultations left unsigned past their day (`TODO-LATER L-33`), backdated consultations for paper records (`TODO-LATER L-34`).

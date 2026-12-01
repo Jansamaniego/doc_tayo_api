@@ -4900,6 +4900,77 @@
         ]
       }
     },
+    "/api/v1/icd10-codes": {
+      "get": {
+        "description": "The ICD-10-CM list (the US clinical modification of ICD-10), for the diagnosis box. Up to 20 matches; an empty list when nothing matches or no list is loaded.",
+        "operationId": "Icd10CodesController_searchIcd10Codes_v1",
+        "parameters": [
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "The start of a code, with or without its dot (`j06`, `J069`), or words of a description (`dengue`, `upper respiratory`; typing errors tolerated).",
+            "schema": {
+              "minLength": 2,
+              "maxLength": 100,
+              "example": "j06",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Icd10CodeListEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: REQUIRED, TOO_SHORT (under 2 characters) or TOO_LONG (over 100) on q.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Search ICD-10 codes",
+        "tags": [
+          "reference"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "operationId": "MeController_get_v1",
@@ -9475,7 +9546,7 @@
             "type": "string",
             "nullable": true,
             "example": "J06.9",
-            "description": "Optional until the ICD-10 lookup arrives (5.5); checked for format only. Sent in any case, stored in capitals."
+            "description": "Optional. Checked for format only, not against the code list (pick one with `GET /icd10-codes`). Sent in any case, stored in capitals."
           },
           "isPrimary": {
             "type": "boolean",
@@ -9498,7 +9569,7 @@
             "type": "string",
             "nullable": true,
             "example": "J06.9",
-            "description": "Optional until the ICD-10 lookup arrives (5.5); checked for format only. Sent in any case, stored in capitals."
+            "description": "Optional. Checked for format only, not against the code list (pick one with `GET /icd10-codes`). Sent in any case, stored in capitals."
           },
           "isPrimary": {
             "type": "boolean",
@@ -9926,6 +9997,44 @@
         "required": [
           "data",
           "meta"
+        ]
+      },
+      "Icd10CodeResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "J06.9",
+            "description": "With its dot, in capitals: send it as a diagnosis `icd10Code`."
+          },
+          "description": {
+            "type": "string",
+            "example": "Acute upper respiratory infection, unspecified"
+          },
+          "isComplete": {
+            "type": "boolean",
+            "description": "`false` for a heading that has more specific codes below it (`J06`); prefer a complete code."
+          }
+        },
+        "required": [
+          "code",
+          "description",
+          "isComplete"
+        ]
+      },
+      "Icd10CodeListEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "At most 20, best first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Icd10CodeResponse"
+            }
+          }
+        },
+        "required": [
+          "data"
         ]
       },
       "MeProfileData": {

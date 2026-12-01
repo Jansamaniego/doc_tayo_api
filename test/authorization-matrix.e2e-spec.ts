@@ -61,6 +61,7 @@ const EXPECTED: Record<string, string[]> = {
   'PUT practitioners/:profileId/signature': ['encounters.sign'],
   // The service also requires the caller's own profile (with encounters.sign) or practitioners.manage.
   'DELETE practitioners/:profileId/signature': ['directory.read'],
+  'GET icd10-codes': ['reference.read'],
   'GET services': ['services.read'],
   'POST services': ['services.manage'],
   'GET services/:serviceId': ['services.read'],

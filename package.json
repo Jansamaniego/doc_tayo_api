@@ -31,6 +31,7 @@
     "openapi:export": "npm run build && node --env-file=.env scripts/export-openapi.mjs",
     "db:seed:dev": "npm run build && node --env-file=.env scripts/db/seed-dev.mjs",
     "admin:grant": "npm run build && node --env-file=.env scripts/db/grant-platform-admin.mjs",
+    "icd10:load": "npm run build && node --env-file=.env scripts/db/load-icd10.mjs",
     "docker:build": "docker build -t doc-tayo-api .",
     "docker:up": "docker compose up --build -d",
     "docker:migrate": "docker compose run --rm migrate",

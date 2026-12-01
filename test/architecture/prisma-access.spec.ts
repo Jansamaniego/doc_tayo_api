@@ -17,6 +17,8 @@ const UNSCOPED_ALLOWED = new Set([
   'maintenance',
   'admin',
   'idempotency',
+  // Global, read-only reference data (ICD-10 codes): no clinic to scope by.
+  'reference',
 ]);
 
 interface SourceFile {

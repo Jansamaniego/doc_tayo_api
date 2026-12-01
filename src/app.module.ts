@@ -14,6 +14,7 @@ import { EncountersModule } from './modules/encounters/encounters.module.js';
 import { ApiIdempotencyModule } from './modules/idempotency/idempotency.module.js';
 import { PractitionersModule } from './modules/practitioners/practitioners.module.js';
 import { PatientsModule } from './modules/patients/patients.module.js';
+import { ReferenceModule } from './modules/reference/reference.module.js';
 import { ServiceCatalogModule } from './modules/service-catalog/service-catalog.module.js';
 import { MembersModule } from './modules/members/members.module.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -37,6 +38,7 @@ import { buildObserveOptions, ObserveModule } from './observability/observe.js';
     ServiceCatalogModule,
     AppointmentsModule,
     EncountersModule,
+    ReferenceModule,
     UsersModule,
     MembersModule,
     AccessControlModule,

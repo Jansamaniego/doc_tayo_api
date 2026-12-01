@@ -833,6 +833,22 @@ describe('encounters (real PostgreSQL)', () => {
       expect(free.body.data.version).toBe(3);
     });
 
+    it.each([
+      ['c4a.0', 'C4A.0'],
+      ['t36.0x1a', 'T36.0X1A'],
+      ['qa0.0101', 'QA0.0101'],
+    ])(
+      'accepts the ICD-10-CM code %s (a letter in the second or third place, a seventh character)',
+      async (icd10Code, storedCode) => {
+        const encounter = await started();
+        const res = await addDiagnosis(encounter.id, {
+          description: 'x',
+          icd10Code,
+        }).expect(201);
+        expect(res.body.data.diagnoses[0].icd10Code).toBe(storedCode);
+      },
+    );
+
     it.each(['XYZ', 'J6.9', 'J06.', 'J06.12345', '06.9'])(
       'refuses the code %s',
       async (icd10Code) => {

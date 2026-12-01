@@ -1020,6 +1020,9 @@ describe('clinical schema foundations (real PostgreSQL)', () => {
         ).rejects.toThrow(/check|23514/i);
       }
       await insertDiagnosis(owner, parts, encounterId, { icd10Code: 'J06.9' });
+      // ICD-10-CM codes may have a letter in the second or third place (5.5 ICD-10 lookup).
+      await insertDiagnosis(owner, parts, encounterId, { icd10Code: 'C4A.0' });
+      await insertDiagnosis(owner, parts, encounterId, { icd10Code: 'QA0.0' });
       const signedId = await insertEncounter(owner, {
         ...signedRow(parts),
         withAppointment: false,

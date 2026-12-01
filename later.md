@@ -40,6 +40,7 @@ Rules:
 | L-37 | Server-side prescription PDF, and sending a prescription to the patient by email or SMS (today the frontend prints the print document) | Clinics or patients ask for electronic prescriptions; needs a PDF library | plans/04-prescriptions P9, P15 |
 | L-38 | Clinic logo on the prescription header (a tenant-level image; reuse the signature storage) | A clinic asks for branded prescriptions | plans/04-prescriptions P15 |
 | L-39 | Drug catalogue / formulary with autocomplete for prescription items | Doctors ask for faster entry or fewer misspelled generic names | plans/04-prescriptions P15 |
+| L-42 | ICD-10 search by abbreviations and lay terms (`UTI`, "sugar"): the CDC's ICD-10-CM index file (synonyms, "see also") or our own synonym list; and faster multi-word search (common words such as "fracture of femur" take about 0.4 s on the full list) | Doctors report that the search misses what they type, or it is too slow | ADR-0019, plans/04-core-clinic-apis §19 |
 
 ## Security and data
 

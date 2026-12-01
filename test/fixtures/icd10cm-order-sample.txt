@@ -1,0 +1,50 @@
+00001 A00     0 Cholera                                                      Cholera
+00002 A000    1 Cholera due to Vibrio cholerae 01, biovar cholerae           Cholera due to Vibrio cholerae 01, biovar cholerae
+00003 A001    1 Cholera due to Vibrio cholerae 01, biovar eltor              Cholera due to Vibrio cholerae 01, biovar eltor
+00004 A009    1 Cholera, unspecified                                         Cholera, unspecified
+00005 A01     0 Typhoid and paratyphoid fevers                               Typhoid and paratyphoid fevers
+00006 A010    0 Typhoid fever                                                Typhoid fever
+00007 A0100   1 Typhoid fever, unspecified                                   Typhoid fever, unspecified
+00008 A0101   1 Typhoid meningitis                                           Typhoid meningitis
+00009 A0102   1 Typhoid fever with heart involvement                         Typhoid fever with heart involvement
+00010 A0103   1 Typhoid pneumonia                                            Typhoid pneumonia
+00011 A0104   1 Typhoid arthritis                                            Typhoid arthritis
+00012 A0105   1 Typhoid osteomyelitis                                        Typhoid osteomyelitis
+00013 A0109   1 Typhoid fever with other complications                       Typhoid fever with other complications
+00014 A011    1 Paratyphoid fever A                                          Paratyphoid fever A
+00015 A012    1 Paratyphoid fever B                                          Paratyphoid fever B
+00016 A013    1 Paratyphoid fever C                                          Paratyphoid fever C
+00017 A014    1 Paratyphoid fever, unspecified                               Paratyphoid fever, unspecified
+00018 A02     0 Other salmonella infections                                  Other salmonella infections
+00019 A020    1 Salmonella enteritis                                         Salmonella enteritis
+00020 A021    1 Salmonella sepsis                                            Salmonella sepsis
+00021 A022    0 Localized salmonella infections                              Localized salmonella infections
+00022 A0220   1 Localized salmonella infection, unspecified                  Localized salmonella infection, unspecified
+00023 A0221   1 Salmonella meningitis                                        Salmonella meningitis
+00024 A0222   1 Salmonella pneumonia                                         Salmonella pneumonia
+00025 A0223   1 Salmonella arthritis                                         Salmonella arthritis
+00026 A0224   1 Salmonella osteomyelitis                                     Salmonella osteomyelitis
+00027 A0225   1 Salmonella pyelonephritis                                    Salmonella pyelonephritis
+00028 A0229   1 Salmonella with other localized infection                    Salmonella with other localized infection
+00029 A028    1 Other specified salmonella infections                        Other specified salmonella infections
+00030 A029    1 Salmonella infection, unspecified                            Salmonella infection, unspecified
+00656 A90     1 Dengue fever [classical dengue]                              Dengue fever [classical dengue]
+00657 A91     1 Dengue hemorrhagic fever                                     Dengue hemorrhagic fever
+00658 A92     0 Other mosquito-borne viral fevers                            Other mosquito-borne viral fevers
+00659 A920    1 Chikungunya virus disease                                    Chikungunya virus disease
+01573 C4A     0 Merkel cell carcinoma                                        Merkel cell carcinoma
+01574 C4A0    1 Merkel cell carcinoma of lip                                 Merkel cell carcinoma of lip
+04301 E11     0 Type 2 diabetes mellitus                                     Type 2 diabetes mellitus
+04416 E119    1 Type 2 diabetes mellitus without complications               Type 2 diabetes mellitus without complications
+11580 I10     1 Essential (primary) hypertension                             Essential (primary) hypertension
+13386 J06     0 Acute upper resp infections of multiple and unsp sites       Acute upper respiratory infections of multiple and unspecified sites
+13387 J060    1 Acute laryngopharyngitis                                     Acute laryngopharyngitis
+13388 J069    1 Acute upper respiratory infection, unspecified               Acute upper respiratory infection, unspecified
+13576 J45     0 Asthma                                                       Asthma
+13578 J4520   1 Mild intermittent asthma, uncomplicated                      Mild intermittent asthma, uncomplicated
+57427 S72001A 1 Fracture of unsp part of neck of right femur, init           Fracture of unspecified part of neck of right femur, initial encounter for closed fracture
+75641 T360X1A 1 Poisoning by penicillins, accidental (unintentional), init   Poisoning by penicillins, accidental (unintentional), initial encounter
+03493 D51     0 Vitamin B12 deficiency anemia                                Vitamin B12 deficiency anemia
+03494 D510    1 Vitamin B12 defic anemia due to intrinsic factor deficiency  Vitamin B12 deficiency anemia due to intrinsic factor deficiency
+30493 QA0     0 Neurodev disord related to specific genetic patho variants   Neurodevelopmental disorders related to specific genetic pathogenic variants
+30497 QA00101 1 SCN2A-related neurodevelopmental disorder                    SCN2A-related neurodevelopmental disorder

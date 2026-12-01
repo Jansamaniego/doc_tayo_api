@@ -2,7 +2,7 @@
 
 Backend for DocTayo, a multi-tenant clinic management system. NestJS 12 · TypeScript (ESM) · Prisma 7 · PostgreSQL 17 · REST under `/api/v1`.
 
-The master roadmap is [`plan.md`](plan.md); this repository is in **Phase 5 (core clinic APIs)**, specified in [`plans/04-core-clinic-apis.md`](plans/04-core-clinic-apis.md): sub-phases 5.0 (clinical foundations), 5.1 (patients), 5.2 (practitioners, directory, services), 5.3 (appointments) and 5.4 (consultations, [`plans/04-encounters.md`](plans/04-encounters.md)) are done, and 5.5 (prescriptions, [`plans/04-prescriptions.md`](plans/04-prescriptions.md)) is in progress: 5.5a (writing and issuing prescriptions), 5.5b (templates and printing) and 5.5c (stored signatures) are done; the ICD-10 lookup follows. Done before it: Phase 4, user management and authorization ([`plans/03-user-management-and-authorization.md`](plans/03-user-management-and-authorization.md)); Phase 3, authentication ([`plans/02-authentication.md`](plans/02-authentication.md)); Phase 2: [`plans/01-multitenancy.md`](plans/01-multitenancy.md); Phase 1: [`plans/00-project-foundation.md`](plans/00-project-foundation.md). Frontend work lives in a separate project.
+The master roadmap is [`plan.md`](plan.md); this repository is in **Phase 5 (core clinic APIs)**, specified in [`plans/04-core-clinic-apis.md`](plans/04-core-clinic-apis.md): sub-phases 5.0 (clinical foundations), 5.1 (patients), 5.2 (practitioners, directory, services), 5.3 (appointments) and 5.4 (consultations, [`plans/04-encounters.md`](plans/04-encounters.md)) are done, and so is 5.5 (prescriptions, [`plans/04-prescriptions.md`](plans/04-prescriptions.md), and the ICD-10 lookup): 5.5a (writing and issuing prescriptions), 5.5b (templates and printing), 5.5c (stored signatures) and the ICD-10-CM code search (ADR-0019); 5.6 (completion) follows. Done before it: Phase 4, user management and authorization ([`plans/03-user-management-and-authorization.md`](plans/03-user-management-and-authorization.md)); Phase 3, authentication ([`plans/02-authentication.md`](plans/02-authentication.md)); Phase 2: [`plans/01-multitenancy.md`](plans/01-multitenancy.md); Phase 1: [`plans/00-project-foundation.md`](plans/00-project-foundation.md). Frontend work lives in a separate project.
 
 ## Quick start
 
@@ -16,6 +16,7 @@ docker compose up -d postgres   # first start also creates the roles, doc_tayo a
 npm run db:generate             # Prisma client -> src/generated (gitignored)
 npm run db:migrate:deploy       # applies the migrations; repeat after pulling new ones
 npm run db:seed:dev             # optional: sample clinics, accounts and data
+npm run icd10:load -- <file>    # optional: the ICD-10-CM code list for diagnosis search (see icd10:load below)
 npm run start:dev
 ```
 
@@ -41,6 +42,7 @@ open http://localhost:3000/api/docs   # Swagger UI (non-production)
 | `docker:build` / `docker:up` / `docker:migrate` / `docker:down` | Build the image / start the API + Postgres in Docker / apply migrations in Docker / stop (see [Docker guide](docs/docker.md)) |
 | `db:bootstrap` | Only for a PostgreSQL that Compose does not run (the Compose one sets itself up): idempotent setup of roles, databases and grants (needs `DB_ADMIN_URL` and `psql`) |
 | `db:seed:dev` | Builds, then creates the development clinic (owner, clinic admin, doctor, nurse, receptionist), a second clinic, a platform admin, sample patients (8 in the first clinic, 2 in the second), sample services in both, a practitioner profile with a weekly schedule for a doctor in each, sample appointments for today and tomorrow, and today's sample consultations (a nurse's draft with a started prescription, and a signed, amended one with an issued prescription), a prescription template and a sample (generated) signature for the doctor, all with a known password. Refuses to run in production; safe to repeat (a later day gets that day's appointments; it also puts the seeded staff back to active with their original role) |
+| `icd10:load` | `npm run icd10:load -- <icd10cm-order-YYYY.txt>`: builds, then loads (or replaces) the ICD-10-CM code list searched by `GET /icd10-codes`, with the owner role (`DATABASE_MIGRATION_URL`). The file is the CDC's yearly "order" file, inside the "Code Descriptions" zip at https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Publications/ICD10CM/ (not committed; ADR-0019). Safe to repeat |
 | `admin:grant` | `npm run admin:grant -- <email>`: builds, then gives an existing account the platform-admin role (the only way to grant it; audited, idempotent) |
 | `openapi:export` | Builds, then writes the API contract to `docs/openapi.json` (no database needed). A test fails when the committed file is stale |
 | `db:generate` | `prisma generate` |
