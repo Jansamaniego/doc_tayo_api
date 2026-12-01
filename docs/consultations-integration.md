@@ -1,8 +1,8 @@
-# Consultations: frontend integration guide (backend sub-phases 5.4 and 5.5a)
+# Consultations: frontend integration guide (backend sub-phases 5.4, 5.5a and 5.5b)
 
-For the people (or AI agent) building the DocTayo web app's consultation screens (frontend Phase 10). Read [frontend-integration.md](frontend-integration.md) first for sign-in, tokens, clinic selection, errors and conventions, and the "Rules that apply to every clinical request" in [clinical-integration.md](clinical-integration.md). **The exact request and response shapes are in [openapi.json](openapi.json)** (tag `encounters`; 84 operations in total). This guide covers what that file cannot say: which call each screen makes, the rules behind each answer, and what to show for each error.
+For the people (or AI agent) building the DocTayo web app's consultation screens (frontend Phase 10). Read [frontend-integration.md](frontend-integration.md) first for sign-in, tokens, clinic selection, errors and conventions, and the "Rules that apply to every clinical request" in [clinical-integration.md](clinical-integration.md). **The exact request and response shapes are in [openapi.json](openapi.json)** (tags `encounters` and `practitioners`; 88 operations in total). This guide covers what that file cannot say: which call each screen makes, the rules behind each answer, and what to show for each error.
 
-The API calls a consultation an **encounter**: one time a patient is seen. Paths below leave out the `/api/v1` prefix. Writing a prescription is available since backend sub-phase 5.5a ([part F](#f-the-prescription)); printing it (header, footer, the doctor's signature) and the ICD-10 code search follow ([Not available yet](#not-available-yet)).
+The API calls a consultation an **encounter**: one time a patient is seen. Paths below leave out the `/api/v1` prefix. Writing a prescription is available since backend sub-phase 5.5a ([part F](#f-the-prescription)), and printing it with each doctor's header and footer since 5.5b ([part G](#g-printing-a-prescription), [part H](#h-prescription-settings)); the doctor's stored signature and the ICD-10 code search follow ([Not available yet](#not-available-yet)).
 
 | Part | Screens | Calls |
 |---|---|---|
@@ -12,6 +12,8 @@ The API calls a consultation an **encounter**: one time a patient is seen. Paths
 | [D. Sign, amend, void](#d-sign-amend-void) | The sign button; corrections; "started by mistake" | `POST …/sign`, `…/amendments`, `…/void` |
 | [E. Reading records](#e-reading-records) | The consultation page; a patient's history; "my unsigned drafts" | `GET /encounters/:id`, `GET /patients/:patientId/encounters`, `GET /encounters?practitionerMembershipId=&status=draft` |
 | [F. The prescription](#f-the-prescription) | The prescription editor inside the doctor's note | `PUT`/`DELETE /encounters/:id/prescription` |
+| [G. Printing a prescription](#g-printing-a-prescription) | "Print" on a prescription, draft or signed | `GET /encounters/:id/prescription/print` |
+| [H. Prescription settings](#h-prescription-settings) | A doctor's header and footer; the branch phone | `GET`/`PUT /practitioners/:profileId/prescription-template`, `…/preview`, `PATCH /branches/:id` |
 
 Build them in that order.
 
@@ -135,7 +137,27 @@ One prescription per consultation, written by the doctor (`encounters.document`)
 - **Remove:** `DELETE /encounters/:id/prescription` (a consultation without one is `404`). To have no prescription, remove it; an empty list is `400`.
 - **Errors:** `400 VALIDATION_FAILED` with fields such as `items[1].instructions`; `409 RECORD_FINALIZED` once the consultation is signed or voided.
 - **Signing issues it.** When the consultation is signed, the prescription gets its number (`prescriptionNumber`, `RX-000123`, per clinic) and `issuedAt` (the signing time), and the API keeps a copy of the doctor's name, specialization, PRC and PTR numbers, the clinic and branch with its address, and the patient's name, age, sex and address **as they are at that moment**. Later changes to any of them never change an issued prescription. Signing needs the doctor's PRC licence number on their practitioner profile when there is a prescription (`422 PRESCRIBER_DETAILS_MISSING`, [part D](#sign)).
-- Before the print layout arrives (5.5b), show the items as a list; do not offer printing yet.
+
+## G. Printing a prescription
+
+`GET /encounters/:id/prescription/print` (`encounters.read`: doctors and nurses) answers everything needed to lay out the page: data, not HTML. **Every call is logged** as a read of the medical record, like opening the consultation; if the log cannot be written the call fails (`500`) and returns nothing.
+
+- **Signed consultation:** the prescription exactly as it was issued: `prescriptionNumber`, `issuedAt`, and the doctor, clinic, branch, patient and template details copied at signing. Printing it again a year later, after the doctor changed their template or the patient moved, gives the same page.
+- **Draft:** a preview built from the current details, with `isDraft: true`, no number and no signature. Print it visibly marked "DRAFT – not a valid prescription"; never hand it to a patient.
+- **Layout** (the fields of the answer): `header` (clinic name, branch name, address and phone, the doctor's name and specialization, the template's `headerLines`, and `clinicHoursLines` when the doctor shows their hours), the "Rx" symbol, `patient` (name, age, sex, address, `date`), `items` in order with the **generic name above the brand** (brand in parentheses), each with strength, form, quantity, directions and duration, then `notes`, then `footer` (`footerNote`, and above the doctor's name, PRC and PTR numbers the signature area). `paperSize` is `half_letter`, `a5`, `letter` or `a4`.
+- **Signature area:** `footer.signatureLine` is `wet` on a signed prescription today: print a line for the doctor to sign by hand. `none` on a draft or a specimen: print no signature line. `embedded` and `footer.signature` (the doctor's stored signature image) arrive in 5.5c; until then `signature` is always `null`.
+- **Errors:** `404` when the consultation has no prescription; `409 CONFLICT` for a voided consultation; `403 FORBIDDEN` for receptionists, clinic admins and owners without a clinical role.
+
+## H. Prescription settings
+
+Each doctor has a **prescription template**: what is printed around the items besides the required details (those always come from the clinic and the doctor's profile, so a template cannot leave them out).
+
+- `GET /practitioners/:profileId/prescription-template`: the saved template, or the defaults with `version: 0` (no header lines, no footer note, no hours, `embedSignature: true`, `half_letter`).
+- `PUT /practitioners/:profileId/prescription-template` with the whole template and the `version` you read (`0` creates it): `headerLines` (0-3 lines of at most 120 characters, e.g. "Diplomate, Philippine Academy of Family Physicians"), `footerNote` (at most 300), `showClinicHours` (print the doctor's weekly hours at the consultation's branch, from their schedule), `embedSignature` (used from 5.5c: place the stored signature, or leave a line to sign by hand) and `paperSize`. `409 VERSION_CONFLICT` when someone saved first: reload.
+- `GET /practitioners/:profileId/prescription-template/preview?branchId=`: a specimen page (`isSpecimen: true`) for that branch, with an invented patient and items, for the settings screen. Not logged.
+- **Who:** the doctor themselves (a doctor's `GET /me` gives their `practitionerProfileId`), or anyone with `practitioners.manage` (owners, clinic admins) setting up a doctor. Anyone else, another doctor included: `403 NOT_PROFILE_OWNER`.
+- **Branch phone:** `PATCH /branches/:id` with `contactPhone` (E.164, e.g. `+63281234567`; `null` clears it). When set, it is printed on that branch's prescriptions instead of the clinic's phone.
+- A change to the template, the profile, the schedule or the branch never changes a prescription already issued.
 
 ---
 
@@ -152,16 +174,17 @@ One prescription per consultation, written by the doctor (`encounters.document`)
 | `NOT_ENCOUNTER_PRACTITIONER` | 403 | Signing another doctor's consultation |
 | `ENCOUNTER_INCOMPLETE` | 422 | Signing without an assessment or a diagnosis |
 | `PRESCRIBER_DETAILS_MISSING` | 422 | Signing a consultation with a prescription while the doctor's profile has no PRC licence number (5.5a) |
+| `NOT_PROFILE_OWNER` | 403 | Reading, saving or previewing another doctor's prescription template without `practitioners.manage` (5.5b) |
 
 Their messages are in [error-codes.md](error-codes.md).
 
 ## Seeded data
 
-`npm run db:seed:dev` adds, at Sunrise Clinic's Main branch, for today (in the branch's zone): the nurse's **draft** for today's walk-in, Lourdes Navarro (chief complaint and one set of vital signs), and a **signed** consultation for today's checked-in appointment (the child Angela Reyes: SOAP notes, two diagnoses with one primary and coded `J06.9`, a two-item prescription issued as `RX-000001`, one amendment), which completes that appointment. The doctor has also started a one-item prescription on the nurse's draft. Running the seed again the same day adds nothing; on a later day it adds that day's set. All texts are invented.
+`npm run db:seed:dev` adds, at Sunrise Clinic's Main branch, for today (in the branch's zone): the nurse's **draft** for today's walk-in, Lourdes Navarro (chief complaint and one set of vital signs), and a **signed** consultation for today's checked-in appointment (the child Angela Reyes: SOAP notes, two diagnoses with one primary and coded `J06.9`, a two-item prescription issued as `RX-000001`, one amendment), which completes that appointment. The doctor has also started a one-item prescription on the nurse's draft. `doctor@sunrise.test` has a prescription template (one header line, a footer note, clinic hours shown), so the signed prescription prints with them. Running the seed again the same day adds nothing; on a later day it adds that day's set. All texts are invented.
 
 ## Not available yet
 
-- **Printing a prescription** (the doctor's header and footer template, the branch phone, the print layout): backend sub-phase 5.5b. **The doctor's stored signature** placed on signed prescriptions: 5.5c ([plans/04-prescriptions.md](../plans/04-prescriptions.md) §3a).
+- **The doctor's stored signature** placed on signed prescriptions (`footer.signature`, `signatureLine: embedded`): backend sub-phase 5.5c ([plans/04-prescriptions.md](../plans/04-prescriptions.md) §3a).
 - The **ICD-10 code search**: backend sub-phase 5.5. Diagnoses work without it (free text and an optional code).
 - Attachments (scans, lab results): not planned in Phase 5. Dangerous-drug (S2) prescriptions and the special yellow form: `TODO-LATER L-36`.
 - A reminder for consultations left unsigned past their day (`TODO-LATER L-33`), backdated consultations for paper records (`TODO-LATER L-34`).

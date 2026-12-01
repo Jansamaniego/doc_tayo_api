@@ -1,4 +1,9 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ApiExtraModels,
+  ApiProperty,
+  ApiPropertyOptional,
+  getSchemaPath,
+} from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -7,6 +12,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -169,4 +175,116 @@ export class PrescriptionResponse {
     description: 'The signing time; `null` while draft.',
   })
   issuedAt!: string | null;
+}
+
+const PAPER_SIZES = ['half_letter', 'a5', 'letter', 'a4'] as const;
+const SEXES = ['female', 'male', 'unknown'] as const;
+const SIGNATURE_LINES = ['embedded', 'wet', 'none'] as const;
+
+export class PrescriptionTemplatePreviewQuery {
+  @ApiProperty({
+    format: 'uuid',
+    description:
+      'The branch whose address, phone and the doctor’s hours to show.',
+  })
+  @IsUUID()
+  branchId!: string;
+}
+
+export class PrintHeaderResponse {
+  @ApiProperty() clinicName!: string;
+  @ApiProperty() branchName!: string;
+  @ApiProperty({ type: String, nullable: true }) branchAddress!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: "The branch's phone when it has one, else the clinic's.",
+  })
+  contactPhone!: string | null;
+  @ApiProperty({ type: String, nullable: true }) contactEmail!: string | null;
+  @ApiProperty() prescriberName!: string;
+  @ApiProperty({ type: String, nullable: true })
+  specialization!: string | null;
+  @ApiProperty({ type: [String], description: 'From the doctor’s template.' })
+  headerLines!: string[];
+  @ApiProperty({
+    type: [String],
+    example: ['Mon–Fri 9:00 AM–12:00 PM'],
+    description:
+      'The doctor’s hours at the branch, when the template shows them.',
+  })
+  clinicHoursLines!: string[];
+}
+
+export class PrintPatientResponse {
+  @ApiProperty() fullName!: string;
+  @ApiProperty({ type: Number, nullable: true }) ageYears!: number | null;
+  @ApiProperty({ enum: SEXES }) sex!: (typeof SEXES)[number];
+  @ApiProperty({ type: String, nullable: true }) address!: string | null;
+  @ApiProperty({
+    example: '2026-12-07',
+    description:
+      "The issue date, or today for a draft or a specimen, in the branch's zone.",
+  })
+  date!: string;
+}
+
+/** The doctor's stored signature (sub-phase 5.5c). */
+export class PrintSignatureResponse {
+  @ApiProperty({ example: 'data:image/png;base64,iVBORw0KGgo...' })
+  imageDataUrl!: string;
+  @ApiProperty() widthPx!: number;
+  @ApiProperty() heightPx!: number;
+}
+
+@ApiExtraModels(PrintSignatureResponse)
+export class PrintFooterResponse {
+  @ApiProperty() prescriberName!: string;
+  @ApiProperty({ type: String, nullable: true })
+  prcLicenseNumber!: string | null;
+  @ApiProperty({ type: String, nullable: true }) ptrNumber!: string | null;
+  @ApiProperty({ type: String, nullable: true }) footerNote!: string | null;
+  // Spelled out: `type` plus `nullable` is emitted as a bare `object` with an `allOf`.
+  @ApiProperty({
+    nullable: true,
+    allOf: [{ $ref: getSchemaPath(PrintSignatureResponse) }],
+    description:
+      'The stored signature image, from sub-phase 5.5c. Always `null` until then.',
+  })
+  signature!: PrintSignatureResponse | null;
+  @ApiProperty({
+    enum: SIGNATURE_LINES,
+    description:
+      '`wet`: a line for the doctor to sign by hand (every issued prescription until 5.5c). `none`: a draft or a specimen, never a valid prescription; print it marked as such. `embedded`: the stored signature (5.5c).',
+  })
+  signatureLine!: (typeof SIGNATURE_LINES)[number];
+}
+
+/** Everything needed to lay out and print a prescription: data, not HTML. */
+export class PrescriptionPrintDocumentResponse {
+  @ApiProperty({ description: 'An unsigned consultation’s prescription.' })
+  isDraft!: boolean;
+  @ApiProperty({
+    description: 'The template preview, with an invented patient.',
+  })
+  isSpecimen!: boolean;
+  @ApiProperty({ enum: PAPER_SIZES }) paperSize!: (typeof PAPER_SIZES)[number];
+  @ApiProperty({ type: String, nullable: true, example: 'RX-000123' })
+  prescriptionNumber!: string | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  issuedAt!: string | null;
+  @ApiProperty({ type: PrintHeaderResponse }) header!: PrintHeaderResponse;
+  @ApiProperty({ type: PrintPatientResponse }) patient!: PrintPatientResponse;
+  @ApiProperty({
+    type: [PrescriptionItemResponse],
+    description: 'In print order: the generic name above the brand.',
+  })
+  items!: PrescriptionItemResponse[];
+  @ApiProperty({ type: String, nullable: true }) notes!: string | null;
+  @ApiProperty({ type: PrintFooterResponse }) footer!: PrintFooterResponse;
+}
+
+export class PrescriptionPrintDocumentEnvelope {
+  @ApiProperty({ type: PrescriptionPrintDocumentResponse })
+  data!: PrescriptionPrintDocumentResponse;
 }

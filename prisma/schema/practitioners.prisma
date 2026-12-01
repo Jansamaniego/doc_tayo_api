@@ -15,9 +15,10 @@ model PractitionerProfile {
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant     Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  membership TenantMembership       @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict)
-  schedules  PractitionerSchedule[]
+  tenant               Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  membership           TenantMembership       @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict)
+  schedules            PractitionerSchedule[]
+  prescriptionTemplate PrescriptionTemplate?
 
   @@unique([tenantId, id])
   @@unique([tenantId, membershipId])

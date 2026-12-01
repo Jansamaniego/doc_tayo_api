@@ -38,6 +38,8 @@ const NO_STORE_PATH_PREFIXES = [
   `/${API_PREFIX}/v1/directory`,
   `/${API_PREFIX}/v1/appointments`,
   `/${API_PREFIX}/v1/encounters`,
+  // Profiles carry licence numbers; prescription templates (5.5b) and signatures (5.5c) live here.
+  `/${API_PREFIX}/v1/practitioners`,
 ];
 
 /**

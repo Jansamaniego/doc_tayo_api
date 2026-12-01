@@ -2,10 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { RequestContext } from '../../../context/request-context.js';
 import type { TenantTransaction } from '../../../prisma/tenant-prisma.service.js';
 import { AuditService } from '../../audit/audit.service.js';
+import { PrescriberDetailsService } from '../../practitioners/prescriber/prescriber-details.service.js';
 import { assertPrescriberDetailsComplete } from '../lifecycle/encounter.policy.js';
 import {
-  buildPrescriptionSnapshot,
+  buildPrescriptionDetails,
   formatPrescriptionNumber,
+  PRESCRIPTION_PLACE_AND_PATIENT_SELECT,
 } from './prescription-snapshot.js';
 
 const PRESCRIPTION_NUMBER_COUNTER_KEY = 'prescription_number';
@@ -21,12 +23,14 @@ export class PrescriptionIssuingService {
   constructor(
     private readonly context: RequestContext,
     private readonly audit: AuditService,
+    private readonly prescriberDetails: PrescriberDetailsService,
   ) {}
 
   /**
    * Checks the doctor's profile first, then takes the clinic's next number
    * (row-locked, so concurrent signatures get consecutive numbers; a refused
-   * signature rolls its number back) and writes the snapshot. A consultation
+   * signature rolls its number back) and writes the snapshot, the doctor's
+   * template and hours at the branch included (5.5b). A consultation
    * without a prescription is left alone.
    */
   async issuePrescription(
@@ -41,52 +45,16 @@ export class PrescriptionIssuingService {
     const encounter = await tx.encounter.findUniqueOrThrow({
       where: { id: encounterId },
       select: {
-        practitionerMember: {
-          select: {
-            practitionerProfile: {
-              select: {
-                displayName: true,
-                specialization: true,
-                prcLicenseNumber: true,
-                ptrNumber: true,
-              },
-            },
-          },
-        },
-        branch: {
-          select: {
-            name: true,
-            addressLine: true,
-            city: true,
-            province: true,
-            timezone: true,
-            tenant: {
-              select: {
-                name: true,
-                timezone: true,
-                contactPhone: true,
-                contactEmail: true,
-              },
-            },
-          },
-        },
-        patient: {
-          select: {
-            firstName: true,
-            middleName: true,
-            lastName: true,
-            suffix: true,
-            sex: true,
-            birthDate: true,
-            addressLine: true,
-            city: true,
-            province: true,
-          },
-        },
+        practitionerMembershipId: true,
+        branchId: true,
+        ...PRESCRIPTION_PLACE_AND_PATIENT_SELECT,
       },
     });
-    // Starting and handing over require a profile, and profiles are never deleted.
-    const prescriber = encounter.practitionerMember.practitionerProfile!;
+    const { prescriber, template, clinicHoursLines } =
+      await this.prescriberDetails.loadPrescriberDetails(tx, {
+        membershipId: encounter.practitionerMembershipId,
+        branchId: encounter.branchId,
+      });
     assertPrescriberDetailsComplete(prescriber);
 
     const tenantId = this.context.requireTenant();
@@ -102,13 +70,18 @@ export class PrescriptionIssuingService {
     });
     await tx.prescription.update({
       where: { id: prescription.id },
-      data: buildPrescriptionSnapshot({
+      data: {
         prescriptionNumber: formatPrescriptionNumber(counter.value),
         issuedAt,
-        prescriber,
-        branch: encounter.branch,
-        patient: encounter.patient,
-      }),
+        ...buildPrescriptionDetails({
+          onInstant: issuedAt,
+          prescriber,
+          template,
+          clinicHoursLines,
+          branch: encounter.branch,
+          patient: encounter.patient,
+        }),
+      },
     });
     await this.audit.recordAuditEntry(tx, {
       action: 'encounter.prescription_issued',

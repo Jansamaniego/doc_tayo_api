@@ -570,7 +570,13 @@ describe('development seed (real PostgreSQL)', () => {
         prescriptionNumber: 'RX-000001',
         prescriberPrcLicenseNumber: '0000001',
         prescriberPtrNumber: 'PTR-DEV-1',
+        prescriberHeaderLines: [
+          'Diplomate, Philippine Academy of Family Physicians',
+        ],
+        clinicHoursLines: ['Mon–Fri 9:00 AM–12:00 PM, 1:00 PM–5:00 PM'],
+        paperSize: 'half_letter',
       });
+      expect(signed.prescription?.prescriberFooterNote).not.toBeNull();
       expect(signed.prescription?.items).toHaveLength(2);
       expect(draft.prescription?.prescriptionNumber).toBeNull();
       expect(draft.prescription?.items).toHaveLength(1);
@@ -588,6 +594,7 @@ describe('development seed (real PostgreSQL)', () => {
         await owner.encounterAmendment.count(),
         await owner.prescription.count(),
         await owner.prescriptionItem.count(),
+        await owner.prescriptionTemplate.count(),
       ];
       const first = await counts();
       await seedDev(app);

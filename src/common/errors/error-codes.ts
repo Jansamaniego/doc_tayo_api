@@ -166,6 +166,11 @@ export const ERROR_CODES = {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     message: 'Add an assessment or a diagnosis before signing.',
   },
+  NOT_PROFILE_OWNER: {
+    status: HttpStatus.FORBIDDEN,
+    message:
+      "Only the doctor themselves, or someone who manages practitioners, can do this for a doctor's profile.",
+  },
   PRESCRIBER_DETAILS_MISSING: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     message:

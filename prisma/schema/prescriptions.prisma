@@ -1,4 +1,4 @@
-// Prescriptions (plans/04-prescriptions.md §4, sub-phase 5.5a). Tenant-owned,
+// Prescriptions (plans/04-prescriptions.md §4, sub-phases 5.5a and 5.5b). Tenant-owned,
 // with composite relations: a row physically cannot point at another clinic's
 // encounter or prescription.
 //
@@ -22,23 +22,29 @@ model Prescription {
 
   // Snapshot, written when the consultation is signed.
   /// `RX-000123`, per clinic, from `tenant_counters` key `prescription_number`.
-  prescriptionNumber         String?     @map("prescription_number")
-  issuedAt                   DateTime?   @map("issued_at") @db.Timestamptz(6)
-  prescriberName             String?     @map("prescriber_name")
-  prescriberSpecialization   String?     @map("prescriber_specialization")
-  prescriberPrcLicenseNumber String?     @map("prescriber_prc_license_number")
-  prescriberPtrNumber        String?     @map("prescriber_ptr_number")
-  clinicName                 String?     @map("clinic_name")
-  branchName                 String?     @map("branch_name")
-  branchAddress              String?     @map("branch_address")
-  clinicContactPhone         String?     @map("clinic_contact_phone")
-  clinicContactEmail         String?     @map("clinic_contact_email")
-  patientFullName            String?     @map("patient_full_name")
-  patientSex                 PatientSex? @map("patient_sex")
-  patientBirthDate           DateTime?   @map("patient_birth_date") @db.Date
+  prescriptionNumber         String?                @map("prescription_number")
+  issuedAt                   DateTime?              @map("issued_at") @db.Timestamptz(6)
+  prescriberName             String?                @map("prescriber_name")
+  prescriberSpecialization   String?                @map("prescriber_specialization")
+  prescriberPrcLicenseNumber String?                @map("prescriber_prc_license_number")
+  prescriberPtrNumber        String?                @map("prescriber_ptr_number")
+  clinicName                 String?                @map("clinic_name")
+  branchName                 String?                @map("branch_name")
+  branchAddress              String?                @map("branch_address")
+  clinicContactPhone         String?                @map("clinic_contact_phone")
+  clinicContactEmail         String?                @map("clinic_contact_email")
+  patientFullName            String?                @map("patient_full_name")
+  patientSex                 PatientSex?            @map("patient_sex")
+  patientBirthDate           DateTime?              @map("patient_birth_date") @db.Date
   /// Whole years on the issue date, in the branch's time zone.
-  patientAgeYears            Int?        @map("patient_age_years")
-  patientAddress             String?     @map("patient_address")
+  patientAgeYears            Int?                   @map("patient_age_years")
+  patientAddress             String?                @map("patient_address")
+  /// From the doctor's template at signing (5.5b); empty or null on a prescription issued before templates existed.
+  prescriberHeaderLines      String[]               @default([]) @map("prescriber_header_lines")
+  prescriberFooterNote       String?                @map("prescriber_footer_note")
+  paperSize                  PrescriptionPaperSize? @map("paper_size")
+  /// The doctor's hours at the branch, when the template shows them.
+  clinicHoursLines           String[]               @default([]) @map("clinic_hours_lines")
 
   tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   encounter       Encounter          @relation(fields: [tenantId, encounterId], references: [tenantId, id], onDelete: Restrict)
@@ -76,4 +82,44 @@ model PrescriptionItem {
   @@unique([tenantId, id])
   @@unique([tenantId, prescriptionId, position])
   @@map("prescription_items")
+}
+
+enum PrescriptionPaperSize {
+  half_letter
+  a5
+  letter
+  a4
+
+  @@map("prescription_paper_size")
+}
+
+/// How a practitioner's prescriptions are printed around the items (5.5b): up
+/// to three lines under the doctor's name, a footer note, the doctor's hours at
+/// the branch, the signature mode (used from 5.5c) and the paper size. The
+/// legally required details (clinic, branch, licence numbers) are not here:
+/// they always come from the clinic and the profile, so a template cannot leave
+/// them out. A profile without a row uses the defaults below.
+model PrescriptionTemplate {
+  id                    String                @id @default(uuid(7)) @db.Uuid
+  tenantId              String                @map("tenant_id") @db.Uuid
+  practitionerProfileId String                @map("practitioner_profile_id") @db.Uuid
+  headerLines           String[]              @default([]) @map("header_lines")
+  footerNote            String?               @map("footer_note")
+  showClinicHours       Boolean               @default(false) @map("show_clinic_hours")
+  embedSignature        Boolean               @default(true) @map("embed_signature")
+  paperSize             PrescriptionPaperSize @default(half_letter) @map("paper_size")
+  version               Int                   @default(1)
+  createdByMembershipId String                @map("created_by_membership_id") @db.Uuid
+  updatedByMembershipId String                @map("updated_by_membership_id") @db.Uuid
+  createdAt             DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant          Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  profile         PractitionerProfile @relation(fields: [tenantId, practitionerProfileId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember TenantMembership    @relation("PrescriptionTemplateCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember TenantMembership    @relation("PrescriptionTemplateUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, practitionerProfileId])
+  @@map("prescription_templates")
 }

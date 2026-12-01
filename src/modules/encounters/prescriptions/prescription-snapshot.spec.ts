@@ -1,7 +1,7 @@
 import {
-  buildPrescriptionSnapshot,
+  buildPrescriptionDetails,
   formatPrescriptionNumber,
-  type PrescriptionSnapshotSource,
+  type PrescriptionDetailsSource,
 } from './prescription-snapshot.js';
 
 describe('formatPrescriptionNumber (plans/04-prescriptions P5)', () => {
@@ -19,19 +19,19 @@ describe('formatPrescriptionNumber (plans/04-prescriptions P5)', () => {
   });
 });
 
-describe('buildPrescriptionSnapshot (plans/04-prescriptions §4, §7.3)', () => {
+describe('buildPrescriptionDetails (plans/04-prescriptions §4, §5.4, §7.3)', () => {
   const source = (
     overrides: {
-      issuedAt?: string;
+      onInstant?: string;
       birthDate?: string | null;
       branchTimezone?: string | null;
-      patient?: Partial<PrescriptionSnapshotSource['patient']>;
-      branch?: Partial<PrescriptionSnapshotSource['branch']>;
-      prescriber?: Partial<PrescriptionSnapshotSource['prescriber']>;
+      patient?: Partial<PrescriptionDetailsSource['patient']>;
+      branch?: Partial<PrescriptionDetailsSource['branch']>;
+      prescriber?: Partial<PrescriptionDetailsSource['prescriber']>;
+      template?: Partial<PrescriptionDetailsSource['template']>;
     } = {},
-  ): PrescriptionSnapshotSource => ({
-    prescriptionNumber: 'RX-000007',
-    issuedAt: new Date(overrides.issuedAt ?? '2026-12-07T01:00:00Z'),
+  ): PrescriptionDetailsSource => ({
+    onInstant: new Date(overrides.onInstant ?? '2026-12-07T01:00:00Z'),
     prescriber: {
       displayName: 'Dra. Ana Cruz, MD',
       specialization: 'Pediatrics',
@@ -39,8 +39,16 @@ describe('buildPrescriptionSnapshot (plans/04-prescriptions §4, §7.3)', () => 
       ptrNumber: 'PTR-99',
       ...overrides.prescriber,
     },
+    template: {
+      headerLines: ['Diplomate, Philippine Pediatric Society'],
+      footerNote: 'Bring this on your next visit.',
+      paperSize: 'a5',
+      ...overrides.template,
+    },
+    clinicHoursLines: ['Mon–Fri 9:00 AM–12:00 PM'],
     branch: {
       name: 'Main',
+      contactPhone: null,
       addressLine: '12 Rizal St.',
       city: 'Quezon City',
       province: 'Metro Manila',
@@ -74,13 +82,15 @@ describe('buildPrescriptionSnapshot (plans/04-prescriptions §4, §7.3)', () => 
   });
 
   it('copies the prescriber, the clinic, the branch and the patient as they are now', () => {
-    expect(buildPrescriptionSnapshot(source())).toEqual({
-      prescriptionNumber: 'RX-000007',
-      issuedAt: new Date('2026-12-07T01:00:00Z'),
+    expect(buildPrescriptionDetails(source())).toEqual({
       prescriberName: 'Dra. Ana Cruz, MD',
       prescriberSpecialization: 'Pediatrics',
       prescriberPrcLicenseNumber: '0123456',
       prescriberPtrNumber: 'PTR-99',
+      prescriberHeaderLines: ['Diplomate, Philippine Pediatric Society'],
+      prescriberFooterNote: 'Bring this on your next visit.',
+      paperSize: 'a5',
+      clinicHoursLines: ['Mon–Fri 9:00 AM–12:00 PM'],
       clinicName: 'Sunrise Clinic',
       branchName: 'Main',
       branchAddress: '12 Rizal St., Quezon City, Metro Manila',
@@ -95,7 +105,7 @@ describe('buildPrescriptionSnapshot (plans/04-prescriptions §4, §7.3)', () => 
   });
 
   it('adds the suffix to the name and leaves out what is missing', () => {
-    const snapshot = buildPrescriptionSnapshot(
+    const snapshot = buildPrescriptionDetails(
       source({
         patient: {
           middleName: null,
@@ -116,10 +126,18 @@ describe('buildPrescriptionSnapshot (plans/04-prescriptions §4, §7.3)', () => 
     });
   });
 
-  it('has no age without a birth date', () => {
+  it('prints the branch’s own phone when it has one, else the clinic’s', () => {
     expect(
-      buildPrescriptionSnapshot(source({ birthDate: null })),
-    ).toMatchObject({ patientBirthDate: null, patientAgeYears: null });
+      buildPrescriptionDetails(
+        source({ branch: { contactPhone: '+63281234567' } }),
+      ).clinicContactPhone,
+    ).toBe('+63281234567');
+  });
+
+  it('has no age without a birth date', () => {
+    expect(buildPrescriptionDetails(source({ birthDate: null }))).toMatchObject(
+      { patientBirthDate: null, patientAgeYears: null },
+    );
   });
 
   describe('age in whole years on the issue date in the branch’s zone', () => {
@@ -135,15 +153,20 @@ describe('buildPrescriptionSnapshot (plans/04-prescriptions §4, §7.3)', () => 
       ],
     ])('%s', (_, issuedAt, branchTimezone, expectedAge) => {
       expect(
-        buildPrescriptionSnapshot(source({ issuedAt, branchTimezone }))
-          .patientAgeYears,
+        buildPrescriptionDetails(
+          source({ onInstant: issuedAt, branchTimezone }),
+        ).patientAgeYears,
       ).toBe(expectedAge);
     });
 
     it('someone born on 29 February has their birthday on 1 March in other years', () => {
       const bornOnLeapDay = (issuedAt: string) =>
-        buildPrescriptionSnapshot(
-          source({ birthDate: '2000-02-29', issuedAt, branchTimezone: 'UTC' }),
+        buildPrescriptionDetails(
+          source({
+            birthDate: '2000-02-29',
+            onInstant: issuedAt,
+            branchTimezone: 'UTC',
+          }),
         ).patientAgeYears;
       expect(bornOnLeapDay('2026-02-28T12:00:00Z')).toBe(25);
       expect(bornOnLeapDay('2026-03-01T12:00:00Z')).toBe(26);
@@ -152,7 +175,7 @@ describe('buildPrescriptionSnapshot (plans/04-prescriptions §4, §7.3)', () => 
 
     it('a newborn is 0', () => {
       expect(
-        buildPrescriptionSnapshot(
+        buildPrescriptionDetails(
           source({ birthDate: '2026-12-01', branchTimezone: 'UTC' }),
         ).patientAgeYears,
       ).toBe(0);

@@ -7,6 +7,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -19,6 +20,11 @@ import {
 import { IsTimeZone } from '../../../common/validation/is-time-zone.decorator.js';
 import { Trim } from '../../../common/validation/trim.js';
 import { PageMetaResponse } from '../../../common/dto/page-meta.dto.js';
+
+/** E.164, like the clinic's own phone (`PATCH /tenant`). */
+const E164_PHONE = /^\+[1-9]\d{6,14}$/;
+const CONTACT_PHONE_DESCRIPTION =
+  "E.164. Printed on this branch's prescriptions instead of the clinic's phone; `null` clears it.";
 
 export class BranchIdParams {
   @ApiProperty({ format: 'uuid' })
@@ -85,6 +91,17 @@ export class CreateBranchDto {
   province?: string;
 
   @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '+63281234567',
+    description: CONTACT_PHONE_DESCRIPTION,
+  })
+  @Trim()
+  @IsOptional()
+  @Matches(E164_PHONE)
+  contactPhone?: string | null;
+
+  @ApiPropertyOptional({
     example: 'Asia/Manila',
     description: 'Overrides the clinic time zone.',
   })
@@ -129,6 +146,17 @@ export class UpdateBranchDto {
   @MaxLength(120)
   province?: string | null;
 
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '+63281234567',
+    description: CONTACT_PHONE_DESCRIPTION,
+  })
+  @Trim()
+  @IsOptional()
+  @Matches(E164_PHONE)
+  contactPhone?: string | null;
+
   @ApiPropertyOptional({ type: String, nullable: true, example: 'Asia/Manila' })
   @IsOptional()
   @IsString()
@@ -147,6 +175,7 @@ export class BranchResponse {
   @ApiProperty({ nullable: true, type: String }) addressLine!: string | null;
   @ApiProperty({ nullable: true, type: String }) city!: string | null;
   @ApiProperty({ nullable: true, type: String }) province!: string | null;
+  @ApiProperty({ nullable: true, type: String }) contactPhone!: string | null;
   @ApiProperty({ nullable: true, type: String }) timezone!: string | null;
   @ApiProperty() isActive!: boolean;
   @ApiProperty() createdAt!: Date;
@@ -170,6 +199,7 @@ export function toBranchResponse(branchRow: BranchResponse): BranchResponse {
     addressLine: branchRow.addressLine,
     city: branchRow.city,
     province: branchRow.province,
+    contactPhone: branchRow.contactPhone,
     timezone: branchRow.timezone,
     isActive: branchRow.isActive,
     createdAt: branchRow.createdAt,

@@ -1881,6 +1881,160 @@
         ]
       }
     },
+    "/api/v1/practitioners/{profileId}/prescription-template": {
+      "get": {
+        "description": "What is printed around the items besides the required details. The defaults, with `version: 0`, until it is first saved. The doctor's own (with `encounters.sign`), or any doctor's with `practitioners.manage`; otherwise 403 NOT_PROFILE_OWNER.",
+        "operationId": "PrescriptionTemplateController_get_v1",
+        "parameters": [
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrescriptionTemplateEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_PROFILE_OWNER: The doctor's own (with `encounters.sign`), or any doctor's with `practitioners.manage`; otherwise 403 NOT_PROFILE_OWNER. Also FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's profile).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A doctor's prescription template",
+        "tags": [
+          "practitioners"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "description": "The whole template with the `version` you read (`0` creates it). Prescriptions already issued keep what they were issued with. The doctor's own (with `encounters.sign`), or any doctor's with `practitioners.manage`; otherwise 403 NOT_PROFILE_OWNER.",
+        "operationId": "PrescriptionTemplateController_save_v1",
+        "parameters": [
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePrescriptionTemplateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrescriptionTemplateEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_PROFILE_OWNER: The doctor's own (with `encounters.sign`), or any doctor's with `practitioners.manage`; otherwise 403 NOT_PROFILE_OWNER. Also FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's profile).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT: saved by someone else since you read it (reload).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save a doctor's prescription template",
+        "tags": [
+          "practitioners"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/services": {
       "get": {
         "description": "By name. Active ones only unless `includeInactive=true`.",
@@ -4067,6 +4221,84 @@
         ]
       }
     },
+    "/api/v1/encounters/{encounterId}/prescription/print": {
+      "get": {
+        "description": "Signed consultation: the issued prescription, exactly as it was issued (number, doctor, clinic and patient details, template lines). Draft: a preview from the current details, with no number and no signature (`isDraft`). Logged as a read of the medical record; if the log cannot be written the request fails.",
+        "operationId": "EncounterPrescriptionController_print_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrescriptionPrintDocumentEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation). Also when the consultation has no prescription.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: the consultation is voided.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The prescription, ready to print",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/encounters/{encounterId}/prescription": {
       "put": {
         "description": "The whole list (1-30 items, generic name and directions required) and the notes; replaces what was saved before. Only while a draft. Answers with the whole consultation; its `version` has moved on. The prescription is numbered and issued when the consultation is signed.",
@@ -4223,6 +4455,84 @@
         "summary": "Remove the prescription",
         "tags": [
           "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/practitioners/{profileId}/prescription-template/preview": {
+      "get": {
+        "description": "A specimen (`isSpecimen`) with the current template, the branch's address and phone, and an invented patient and items; never a signature. Not logged: it holds no patient data. The doctor's own (with `encounters.sign`), or any doctor's with `practitioners.manage`; otherwise 403 NOT_PROFILE_OWNER.",
+        "operationId": "PrescriptionTemplatePreviewController_preview_v1",
+        "parameters": [
+          {
+            "name": "profileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "branchId",
+            "required": true,
+            "in": "query",
+            "description": "The branch whose address, phone and the doctor’s hours to show.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrescriptionPrintDocumentEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NOT_PROFILE_OWNER: The doctor's own (with `encounters.sign`), or any doctor's with `practitioners.manage`; otherwise 403 NOT_PROFILE_OWNER. Also FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the profile or the branch (also another clinic's).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Preview a doctor's prescription at a branch",
+        "tags": [
+          "practitioners"
         ],
         "security": [
           {
@@ -6657,6 +6967,10 @@
             "type": "string",
             "nullable": true
           },
+          "contactPhone": {
+            "type": "string",
+            "nullable": true
+          },
           "timezone": {
             "type": "string",
             "nullable": true
@@ -6679,6 +6993,7 @@
           "addressLine",
           "city",
           "province",
+          "contactPhone",
           "timezone",
           "isActive",
           "createdAt",
@@ -6745,6 +7060,12 @@
             "type": "string",
             "maxLength": 120
           },
+          "contactPhone": {
+            "type": "string",
+            "nullable": true,
+            "example": "+63281234567",
+            "description": "E.164. Printed on this branch's prescriptions instead of the clinic's phone; `null` clears it."
+          },
           "timezone": {
             "type": "string",
             "example": "Asia/Manila",
@@ -6791,6 +7112,12 @@
             "type": "string",
             "nullable": true,
             "maxLength": 120
+          },
+          "contactPhone": {
+            "type": "string",
+            "nullable": true,
+            "example": "+63281234567",
+            "description": "E.164. Printed on this branch's prescriptions instead of the clinic's phone; `null` clears it."
           },
           "timezone": {
             "type": "string",
@@ -7514,6 +7841,121 @@
         "required": [
           "data",
           "meta"
+        ]
+      },
+      "PrescriptionTemplateResponse": {
+        "type": "object",
+        "properties": {
+          "profileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "headerLines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "footerNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "showClinicHours": {
+            "type": "boolean"
+          },
+          "embedSignature": {
+            "type": "boolean"
+          },
+          "paperSize": {
+            "type": "string",
+            "enum": [
+              "half_letter",
+              "a5",
+              "letter",
+              "a4"
+            ]
+          },
+          "version": {
+            "type": "number",
+            "description": "`0` while the doctor has no saved template (the defaults are shown)."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "profileId",
+          "headerLines",
+          "footerNote",
+          "showClinicHours",
+          "embedSignature",
+          "paperSize",
+          "version",
+          "updatedAt"
+        ]
+      },
+      "PrescriptionTemplateEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PrescriptionTemplateResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "SavePrescriptionTemplateDto": {
+        "type": "object",
+        "properties": {
+          "headerLines": {
+            "maxItems": 3,
+            "example": [
+              "Diplomate, Philippine Academy of Family Physicians"
+            ],
+            "description": "Printed under the doctor's name and specialization: sub-specialty, affiliations. Each line 1-120 characters.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "footerNote": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 300,
+            "example": "Please bring this prescription on your next visit."
+          },
+          "showClinicHours": {
+            "type": "boolean",
+            "description": "Print the doctor's weekly hours at the consultation's branch, from their schedule."
+          },
+          "embedSignature": {
+            "type": "boolean",
+            "description": "Place the doctor's stored signature on signed prescriptions (from sub-phase 5.5c); `false` leaves a line to sign by hand."
+          },
+          "paperSize": {
+            "type": "string",
+            "enum": [
+              "half_letter",
+              "a5",
+              "letter",
+              "a4"
+            ]
+          },
+          "version": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The version you read; `0` creates the template. A stale one is 409 VERSION_CONFLICT."
+          }
+        },
+        "required": [
+          "headerLines",
+          "showClinicHours",
+          "embedSignature",
+          "paperSize",
+          "version"
         ]
       },
       "ServiceResponse": {
@@ -8721,6 +9163,242 @@
           }
         }
       },
+      "PrintHeaderResponse": {
+        "type": "object",
+        "properties": {
+          "clinicName": {
+            "type": "string"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "branchAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "contactPhone": {
+            "type": "string",
+            "nullable": true,
+            "description": "The branch's phone when it has one, else the clinic's."
+          },
+          "contactEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "prescriberName": {
+            "type": "string"
+          },
+          "specialization": {
+            "type": "string",
+            "nullable": true
+          },
+          "headerLines": {
+            "description": "From the doctor’s template.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clinicHoursLines": {
+            "example": [
+              "Mon–Fri 9:00 AM–12:00 PM"
+            ],
+            "description": "The doctor’s hours at the branch, when the template shows them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "clinicName",
+          "branchName",
+          "branchAddress",
+          "contactPhone",
+          "contactEmail",
+          "prescriberName",
+          "specialization",
+          "headerLines",
+          "clinicHoursLines"
+        ]
+      },
+      "PrintPatientResponse": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string"
+          },
+          "ageYears": {
+            "type": "number",
+            "nullable": true
+          },
+          "sex": {
+            "type": "string",
+            "enum": [
+              "female",
+              "male",
+              "unknown"
+            ]
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-07",
+            "description": "The issue date, or today for a draft or a specimen, in the branch's zone."
+          }
+        },
+        "required": [
+          "fullName",
+          "ageYears",
+          "sex",
+          "address",
+          "date"
+        ]
+      },
+      "PrintSignatureResponse": {
+        "type": "object",
+        "properties": {
+          "imageDataUrl": {
+            "type": "string",
+            "example": "data:image/png;base64,iVBORw0KGgo..."
+          },
+          "widthPx": {
+            "type": "number"
+          },
+          "heightPx": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "imageDataUrl",
+          "widthPx",
+          "heightPx"
+        ]
+      },
+      "PrintFooterResponse": {
+        "type": "object",
+        "properties": {
+          "prescriberName": {
+            "type": "string"
+          },
+          "prcLicenseNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "ptrNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "footerNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "signature": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintSignatureResponse"
+              }
+            ],
+            "description": "The stored signature image, from sub-phase 5.5c. Always `null` until then."
+          },
+          "signatureLine": {
+            "type": "string",
+            "enum": [
+              "embedded",
+              "wet",
+              "none"
+            ],
+            "description": "`wet`: a line for the doctor to sign by hand (every issued prescription until 5.5c). `none`: a draft or a specimen, never a valid prescription; print it marked as such. `embedded`: the stored signature (5.5c)."
+          }
+        },
+        "required": [
+          "prescriberName",
+          "prcLicenseNumber",
+          "ptrNumber",
+          "footerNote",
+          "signature",
+          "signatureLine"
+        ]
+      },
+      "PrescriptionPrintDocumentResponse": {
+        "type": "object",
+        "properties": {
+          "isDraft": {
+            "type": "boolean",
+            "description": "An unsigned consultation’s prescription."
+          },
+          "isSpecimen": {
+            "type": "boolean",
+            "description": "The template preview, with an invented patient."
+          },
+          "paperSize": {
+            "type": "string",
+            "enum": [
+              "half_letter",
+              "a5",
+              "letter",
+              "a4"
+            ]
+          },
+          "prescriptionNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "RX-000123"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "header": {
+            "$ref": "#/components/schemas/PrintHeaderResponse"
+          },
+          "patient": {
+            "$ref": "#/components/schemas/PrintPatientResponse"
+          },
+          "items": {
+            "description": "In print order: the generic name above the brand.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrescriptionItemResponse"
+            }
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "footer": {
+            "$ref": "#/components/schemas/PrintFooterResponse"
+          }
+        },
+        "required": [
+          "isDraft",
+          "isSpecimen",
+          "paperSize",
+          "prescriptionNumber",
+          "issuedAt",
+          "header",
+          "patient",
+          "items",
+          "notes",
+          "footer"
+        ]
+      },
+      "PrescriptionPrintDocumentEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PrescriptionPrintDocumentResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
       "PrescriptionItemDto": {
         "type": "object",
         "properties": {
@@ -9874,6 +10552,7 @@
           "RECORD_FINALIZED",
           "NOT_ENCOUNTER_PRACTITIONER",
           "ENCOUNTER_INCOMPLETE",
+          "NOT_PROFILE_OWNER",
           "PRESCRIBER_DETAILS_MISSING",
           "CONFLICT",
           "METHOD_NOT_ALLOWED",

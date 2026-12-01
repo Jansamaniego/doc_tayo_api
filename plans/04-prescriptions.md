@@ -1,7 +1,7 @@
 # Plan 04 · §6.6 — Prescriptions, prescription templates and stored signatures (sub-phase 5.5)
 
 > **Parent:** [`04-core-clinic-apis.md`](04-core-clinic-apis.md) §6.6 (and §4.1, §7.7, §9, §10, §12.6, M7). The parent stays the source of truth for Phase 5; this plan details the prescription half of sub-phase 5.5 and **extends** it with per-practitioner prescription templates (header and footer) and a stored, replaceable signature, requested by the product owner on 2026-12-01. The ICD-10 lookup (the other half of 5.5, parent §6.7 and D8) is not covered here.
-> **Status:** **In progress (written 2026-12-01; P1–P15 approved as recommended the same day, §15).** Split into three phases (§3a): **5.5a (prescriptions in the consultation) is implemented (2026-12-01)**; 5.5b (templates, branch phone, print document) and 5.5c (stored signatures) are not started, and everything in this plan that belongs to them is still a plan. The clinician/pharmacist questions (§16) are still unanswered; 5.5a built the "built as" answers of items 1–3 as assumptions (§17).
+> **Status:** **In progress (written 2026-12-01; P1–P15 approved as recommended the same day, §15).** Split into three phases (§3a): **5.5a (prescriptions in the consultation) and 5.5b (templates, branch phone, print document) are implemented (2026-12-01)**; 5.5c (stored signatures) is not started, and everything in this plan that belongs to it is still a plan. The clinician/pharmacist questions (§16) are still unanswered; 5.5a built the "built as" answers of items 1–3 as assumptions (§17).
 > **Closes, when built:** the prescription part of milestone **M7** of the parent. It unblocks the prescription part of frontend Phase 10 (consultations).
 
 Statements marked **(verified)** were checked against the repository on 2026-12-01. Legal statements are marked **(to confirm)** where they come from general knowledge or sources whose current force was not confirmed (§16).
@@ -61,7 +61,7 @@ The work ships in three phases, each with its own migration, tests, OpenAPI upda
 | Phase | Delivers | Sections | Operations | Status |
 |---|---|---|---|---|
 | **5.5a Prescriptions in the consultation** | Tables `prescriptions` and `prescription_items` with the immutability triggers; `PUT` and `DELETE /encounters/:encounterId/prescription`; the prescription inside the encounter response; issuing at signing (number, snapshot of prescriber, clinic and branch, patient); `PRESCRIBER_DETAILS_MISSING`; audit `encounter.prescription_saved` / `_removed` / `_issued` | §4 (`prescriptions` without the template and signature columns, `prescription_items`), §5.3 (writes and the encounter response), §6, §7.2, §7.3 (first row), §9, §10 | 82 → 84 | **Done (2026-12-01)**, §17 |
-| **5.5b Templates, branch phone and the print document** | `prescription_templates`; `branches.contact_phone` (P6); template `GET`/`PUT`/preview; `GET …/prescription/print` (draft preview and signed snapshot; the signature line is `wet` until 5.5c); the template columns of the snapshot (`prescriber_header_lines`, `prescriber_footer_note`, `paper_size`, `clinic_hours_lines`); `NOT_PROFILE_OWNER`; read log `encounter.prescription_printed`; `prescriber-details.service.ts` | §4 (`prescription_templates`, template snapshot columns), §5.2, §5.3 (print), §5.4, §7.3 (branch phone), §9, §10 | 84 → 88 | Not started |
+| **5.5b Templates, branch phone and the print document** | `prescription_templates`; `branches.contact_phone` (P6); template `GET`/`PUT`/preview; `GET …/prescription/print` (draft preview and signed snapshot; the signature line is `wet` until 5.5c); the template columns of the snapshot (`prescriber_header_lines`, `prescriber_footer_note`, `paper_size`, `clinic_hours_lines`); `NOT_PROFILE_OWNER`; read log `encounter.prescription_printed`; `prescriber-details.service.ts` | §4 (`prescription_templates`, template snapshot columns), §5.2, §5.3 (print), §5.4, §7.3 (branch phone), §9, §10 | 84 → 88 | **Done (2026-12-01)**, §17 |
 | **5.5c Stored signatures** | `practitioner_signatures` with the column grant; `GET`/`PUT`/`DELETE …/signature` with the password step-up and throttle; `signature_id` in the snapshot and the signature in the print document; `SIGNATURE_MISSING`; ADR-0018 | §4 (`practitioner_signatures`, `signature_id`), §5.1, §7.1, §7.3 (second row), §7.4, §8 | 88 → 91 | Not started |
 
 A prescription signed in 5.5a, before 5.5b exists, has no template lines in its snapshot; the print document of 5.5b treats them as empty (no extra header lines, no footer note, `half_letter`). In the development database this affects only seeded data.
@@ -161,9 +161,9 @@ All tenant-scoped under `/api/v1`, envelopes `{ data }`. An unknown id or anothe
 
 | Method and path | Permission | Behaviour |
 |---|---|---|
-| `GET /practitioners/:profileId/prescription-template` | own profile with `encounters.sign`, or `practitioners.manage` | The stored template or the defaults (`version: 0`) |
+| `GET /practitioners/:profileId/prescription-template` | own profile with `encounters.sign`, or `practitioners.manage` (the route declares `directory.read`; the service applies this rule, §17) | The stored template or the defaults (`version: 0`) |
 | `PUT /practitioners/:profileId/prescription-template` | same | `{ headerLines, footerNote, showClinicHours, embedSignature, paperSize, version }` (whole template; `version` 0 creates). Stale → `409 VERSION_CONFLICT` |
-| `GET /practitioners/:profileId/prescription-template/preview?branchId=` | same | A print document (§5.4) for that branch with a **sample** patient and two sample items, `isSpecimen: true`, **no signature** (only `hasActiveSignature`). For the settings screen |
+| `GET /practitioners/:profileId/prescription-template/preview?branchId=` | same | A print document (§5.4) for that branch with a **sample** patient and two sample items, `isSpecimen: true`, **no signature** (`hasActiveSignature` joins with 5.5c). For the settings screen. Built in the encounters module beside the print builder (§17) |
 
 ### 5.3 Prescription in a consultation (`modules/encounters`)
 
@@ -262,12 +262,12 @@ Writes: same transaction, field names only.
 |---|---|---|
 | `practitioner.signature_uploaded` | `practitioner_profile` | `signature` |
 | `practitioner.signature_removed` | `practitioner_profile` | `signature` |
-| `practitioner.prescription_template_saved` | `practitioner_profile` | Template fields that changed |
+| `practitioner.prescription_template_saved` | `practitioner_profile` | All five template fields when the template is created; afterwards the fields that changed, and no row for a save that changes nothing (5.5b) |
 | `encounter.prescription_saved` | `encounter` | `items` and/or `notes`, those whose value changed; no row for a save that changes nothing (5.5a) |
 | `encounter.prescription_removed` | `encounter` | `items`, and `notes` when the removed prescription had notes (5.5a) |
 | `encounter.prescription_issued` | `encounter` | `prescriptionNumber` (written by signing, beside `encounter.signed`) |
 
-Reads: **`encounter.prescription_printed`** (entity `encounter`) for every `GET …/prescription/print`, synchronous and fail-closed like ADR-0017. The template preview contains no patient data and is not logged.
+Reads: **`encounter.prescription_printed`** (entity `encounter`, no `changedFields`) for every `GET …/prescription/print`, draft or signed, synchronous and fail-closed like ADR-0017 (built in 5.5b). The template preview contains no patient data and is not logged.
 
 ## 10. Error codes
 
@@ -283,7 +283,7 @@ Also used: `VALIDATION_FAILED` (with `PASSWORD_INCORRECT`), `NOT_FOUND`, `CONFLI
 
 ## 11. Code layout
 
-Built in 5.5a: `encounter-prescription.controller.ts` (`PUT`/`DELETE` only), `prescriptions/encounter-prescription.service.ts`, `prescriptions/prescription-issuing.service.ts`, and two files not in the first draft (§17): `prescriptions/prescription-snapshot.ts` (pure: number format, snapshot columns, age, address; + spec) and `drafting/encounter-draft-writer.service.ts`. The rest is planned for 5.5b and 5.5c:
+Built in 5.5a: `encounter-prescription.controller.ts` (`PUT`/`DELETE` only), `prescriptions/encounter-prescription.service.ts`, `prescriptions/prescription-issuing.service.ts`, and two files not in the first draft (§17): `prescriptions/prescription-snapshot.ts` (pure: number format, snapshot columns, age, address; + spec) and `drafting/encounter-draft-writer.service.ts`. Built in 5.5b: `prescription-template.controller.ts` (`GET`/`PUT`), `dto/prescription-template.dto.ts`, `prescriber/prescriber-details.service.ts` (`findManageablePractitionerProfile`, `loadPrescriberDetails`, the template defaults), `prescriber/clinic-hours.ts` (+ spec), `prescription-templates/prescription-template.service.ts`, and in encounters `prescriptions/prescription-print.service.ts`, `prescriptions/prescription-print-document.ts` (+ spec), the print route, and `prescription-template-preview.controller.ts` (the preview, §17). The signature files remain planned for 5.5c:
 
 ```
 src/modules/practitioners/
@@ -308,7 +308,7 @@ src/modules/encounters/
     prescription-print-document.ts               pure: builds §5.4 from live data or a snapshot; age, address, clinic-hours lines (+ spec)
 ```
 
-From 5.5b, `prescriber-details.service.ts` is the only way encounters read the practitioner tables beyond the profile relation the encounter already includes (as `AppointmentCompletionService` is for appointments); 5.5a reads the profile through that relation (§17). Also: four models in the tenant registry (two since 5.5a); `/practitioners` routes of §5.1–5.2 added to the no-store prefixes (5.5b, 5.5c).
+Since 5.5b, `prescriber-details.service.ts` is the only way encounters read the practitioner tables beyond the profile relation the encounter already includes (as `AppointmentCompletionService` is for appointments); issuing and printing load the prescriber through it. Also: four models in the tenant registry (two since 5.5a); `/practitioners` routes of §5.1–5.2 added to the no-store prefixes (5.5b, 5.5c).
 
 ## 12. Tests (written first, run red, then the code)
 
@@ -355,7 +355,7 @@ Per phase of §3a; each phase runs the same four steps (tests red → schema →
 | M0 | P1–P15 answered; §16 answered or explicitly assumed | P1–P15 **approved (2026-12-01)**; §16 still open |
 | M1a | 5.5a: its tests of §12 (prescription writes, issuing, the encounter response, the schema checks and triggers of the two tables) written and run red | **Done (2026-12-01):** failures were the missing module, policy function, models and routes |
 | M2a | 5.5a: migration, schema, registry, triggers, error code, writes, issuing at sign, seed, OpenAPI, docs | **Done (2026-12-01)**, with the one e2e failure that predates this work (§17) |
-| M1b / M2b | 5.5b: templates, branch phone, print document, read logging | Same |
+| M1b / M2b | 5.5b: templates, branch phone, print document, read logging | **Done (2026-12-01)**, §17 |
 | M1c / M2c | 5.5c: signatures, step-up, embedding, ADR-0018 | Same |
 
 ## 15. Decisions (all approved as recommended, 2026-12-01)
@@ -405,4 +405,27 @@ Per phase of §3a; each phase runs the same four steps (tests red → schema →
 **Verified (2026-12-01):** `npm run lint`, `format:check`, `tsc --noEmit` and `build` clean; 562 unit tests green; the whole e2e suite 1332 of 1333 green (41 files). The one failure, `me-profile.e2e-spec.ts` "a used, expired, unknown or other-type token is TOKEN_INVALID", is the failure that predates sub-phase 5.4 (plans/04-encounters §17). `prisma migrate diff` against the migrated test database: empty.
 
 **Not verified:** `npm run db:seed:dev` against the development database (only the seed's e2e test ran); the GitHub Actions run and the Docker `migrate` image with the new migration; the frontend against these endpoints; the race test ran 10 times per run, not under load.
+
+### Phase 5.5b — templates, branch phone and the print document (2026-12-01)
+
+**Built:** migration `20261202000000_prescription_templates` (applied to the test and the development databases): enum `prescription_paper_size`, table `prescription_templates`, `branches.contact_phone` (E.164 check), the snapshot columns `prescriber_header_lines`, `prescriber_footer_note`, `paper_size`, `clinic_hours_lines`; `PrescriptionTemplate` in the tenant registry and client; `GET`/`PUT /practitioners/:profileId/prescription-template`, `GET …/prescription-template/preview?branchId=`, `GET /encounters/:encounterId/prescription/print`; `contactPhone` on branch create, edit and response; issuing now copies the template lines, the doctor's hours at the branch and the branch phone; `NOT_PROFILE_OWNER`; audit `practitioner.prescription_template_saved` and the read log `encounter.prescription_printed`; `/practitioners` answers `no-store`; a template for `doctor@sunrise.test` in the dev seed; `docs/openapi.json` 84 → 88 operations.
+
+**Deviations from this plan, and why:**
+
+1. **The template routes declare `directory.read`, and the service decides** (`PrescriberDetailsService.findManageablePractitionerProfile`): the doctor's own profile with `encounters.sign`, or `practitioners.manage`, else `403 NOT_PROFILE_OWNER`. The permission guard requires every listed key and cannot express "or", and the route registry requires every tenant route to declare one; `directory.read` is held by every role and is what reading a profile already needs. The authorization matrix lists them under `directory.read`.
+2. **The preview route lives in the encounters module** (`prescription-template-preview.controller.ts`, path `/practitioners/...`): it is laid out by the print builder, which belongs to prescriptions; putting it in the practitioners module would have made practitioners depend on encounters, which already depends on practitioners.
+3. **One shared builder for issuing, the draft preview and the specimen.** `buildPrescriptionSnapshot` of 5.5a became `buildPrescriptionDetails` (everything but the number and the issue time, age counted at a given instant); issuing adds the number and time. `PRESCRIPTION_PLACE_AND_PATIENT_SELECT` names the branch, clinic and patient fields both issuing and printing load. The 5.5a unit tests moved to the new name with the same assertions, plus the branch phone.
+4. **`changedFieldNames` compares lists element by element** (`audit.service.ts`, with a unit test): `headerLines` would otherwise always count as changed.
+5. **The print date of an issued prescription** is its issue date in the branch's *current* time zone; the zone is not part of the snapshot. Only a change of a branch's time zone after issuing could move it, by at most a day.
+6. **All of `/practitioners` answers `no-store`**, not only the template routes: profiles already carry licence numbers, and 5.5c adds the signature there.
+7. **`footer.signature` is documented in the contract with its 5.5c shape** (`{ imageDataUrl, widthPx, heightPx }`, nullable) and is always `null`; every issued prescription prints `signatureLine: 'wet'` whatever `embed_signature` says, until 5.5c.
+8. **Clinic hours are written in the 12-hour clock**, days with the same hours on one line, three or more consecutive days as a range (`Mon–Fri 9:00 AM–12:00 PM, 1:00 PM–5:00 PM`); P7 did not fix a format.
+9. **Header lines are trimmed one by one**; a blank or too long line is reported on the field `headerLines` (class-validator's `each` checks do not give an index).
+10. **`branch.created` now also lists `contactPhone`** among its changed fields whether sent or not: the existing defect `TODO-LATER L-29` (every declared field is listed) covers it; not fixed here (smallest change).
+
+**Tests:** 14 more tests in `test/prescriptions.e2e-spec.ts` (33 in all: templates, access, validation, the specimen, the branch phone, the draft and signed print documents, unchanged after later edits, read logging fail-closed, isolation, no-store); three in `test/clinical-schema.e2e-spec.ts`; four authorization-matrix rows; unit specs `clinic-hours.spec.ts`, `prescription-print-document.spec.ts`, and one test each in `prescription-snapshot.spec.ts` and `audit.service.spec.ts`. `dev-seed.e2e-spec.ts` expects the seeded template's lines on the signed prescription and counts templates in "running again creates nothing new".
+
+**Verified (2026-12-01):** `npm run lint`, `format:check`, `tsc --noEmit` and `build` clean; 573 unit and architecture tests green; the whole e2e suite 1369 of 1370 green, the one failure being the `me-profile` test that predates 5.4. In the first full run `auth-security.e2e-spec.ts` "across login, refresh, switch-tenant, password change/reset, setup, invitations and logout" also failed once; it passed alone and in the next full run, and touches nothing of this phase (recorded as a possibly timing-dependent test, not investigated further). `prisma migrate diff` against the migrated test database: empty.
+
+**Not verified:** `npm run db:seed:dev` against the development database; the GitHub Actions run and the Docker `migrate` image; the frontend laying out the print document.
 

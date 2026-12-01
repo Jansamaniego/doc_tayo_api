@@ -1,7 +1,7 @@
 # Plan 04 — Core Clinic Management APIs (Master Plan Phase 5)
 
 > **Parent:** [`../plan.md`](../plan.md) (source of truth). This plan implements **Phase 5 — Core Clinic Management APIs** only.
-> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**, as are **5.3 (appointments, §6.4; M5; [`04-appointments.md`](04-appointments.md))** and **5.4 (encounters, §6.5; M6; [`04-encounters.md`](04-encounters.md), decisions E1–E14 approved 2026-11-29)**; 5.5 is **in progress**: its prescription half is detailed in the child plan [`04-prescriptions.md`](04-prescriptions.md) (decisions P1–P15 approved 2026-12-01), which extends it with prescription templates and stored signatures and splits it into 5.5a, 5.5b and 5.5c; **5.5a (writing and issuing prescriptions) is implemented (2026-12-01)**, and 5.5b, 5.5c and the ICD-10 lookup are still a plan. A further sub-phase **5.4a (patient clinical summary: allergies, conditions, medications, history)** is **proposed and awaiting approval** in [`04-clinical-history.md`](04-clinical-history.md); until it is approved, the body below does not include it. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
+> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**, as are **5.3 (appointments, §6.4; M5; [`04-appointments.md`](04-appointments.md))** and **5.4 (encounters, §6.5; M6; [`04-encounters.md`](04-encounters.md), decisions E1–E14 approved 2026-11-29)**; 5.5 is **in progress**: its prescription half is detailed in the child plan [`04-prescriptions.md`](04-prescriptions.md) (decisions P1–P15 approved 2026-12-01), which extends it with prescription templates and stored signatures and splits it into 5.5a, 5.5b and 5.5c; **5.5a (writing and issuing prescriptions) and 5.5b (templates, branch phone, printing) are implemented (2026-12-01)**, and 5.5c and the ICD-10 lookup are still a plan. A further sub-phase **5.4a (patient clinical summary: allergies, conditions, medications, history)** is **proposed and awaiting approval** in [`04-clinical-history.md`](04-clinical-history.md); until it is approved, the body below does not include it. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
 > **Builds on:** [`01-multitenancy.md`](01-multitenancy.md), [`02-authentication.md`](02-authentication.md) and [`03-user-management-and-authorization.md`](03-user-management-and-authorization.md) (all implemented).
 
 Statements marked **(verified)** were checked against the repository or the development database on 2026-11-24. Everything else is a design decision, or an assumption the M1 spike must confirm (§16).
@@ -242,7 +242,7 @@ The history row already carries the chief complaint and all diagnoses, which the
 
 ### 6.6 Prescriptions (`modules/encounters/prescriptions`) — sub-phase 5.5
 
-**Detailed in [`04-prescriptions.md`](04-prescriptions.md)** (P1–P15 approved 2026-12-01; `PUT` and `DELETE` built in 5.5a, the rest planned for 5.5b and 5.5c), which also adds per-practitioner prescription templates (`GET/PUT /practitioners/:profileId/prescription-template`, a preview) and the doctor's own stored signature (`GET/PUT/DELETE /practitioners/:profileId/signature`). Nine operations in all; the prescription routes are:
+**Detailed in [`04-prescriptions.md`](04-prescriptions.md)** (P1–P15 approved 2026-12-01; `PUT` and `DELETE` built in 5.5a, printing and the template routes in 5.5b, the signature planned for 5.5c), which also adds per-practitioner prescription templates (`GET/PUT /practitioners/:profileId/prescription-template`, a preview) and the doctor's own stored signature (`GET/PUT/DELETE /practitioners/:profileId/signature`). Nine operations in all; the prescription routes are:
 
 | Method and path | Permission | Notes |
 |---|---|---|
@@ -376,7 +376,7 @@ Same transaction as the write (`AuditService`, field names only, never values):
 | `practitioner_profile.created`, `practitioner_profile.updated`, `practitioner_schedule.replaced` | `practitioner_profile` |
 | `service.created`, `service.updated` | `service` |
 | `appointment.booked`, `appointment.rescheduled`, `appointment.checked_in`, `appointment.cancelled`, `appointment.no_show`, `appointment.completed` | `appointment` |
-| `encounter.started`, `encounter.updated`, `encounter.vital_signs_recorded`, `encounter.vital_signs_removed`, `encounter.diagnosis_added` / `_changed` / `_removed`, `encounter.signed`, `encounter.amended`, `encounter.voided` (**built in 5.4**); `encounter.prescription_saved` / `_removed` / `_issued` (**built in 5.5a**), read log `encounter.prescription_printed` (5.5b); `practitioner.signature_uploaded` / `_removed`, `practitioner.prescription_template_saved` (entity `practitioner_profile`, 5.5; [`04-prescriptions.md`](04-prescriptions.md) §9) | `encounter` |
+| `encounter.started`, `encounter.updated`, `encounter.vital_signs_recorded`, `encounter.vital_signs_removed`, `encounter.diagnosis_added` / `_changed` / `_removed`, `encounter.signed`, `encounter.amended`, `encounter.voided` (**built in 5.4**); `encounter.prescription_saved` / `_removed` / `_issued` (**built in 5.5a**), read log `encounter.prescription_printed` (**built in 5.5b**); `practitioner.prescription_template_saved` (**built in 5.5b**), `practitioner.signature_uploaded` / `_removed` (5.5c) (entity `practitioner_profile`; [`04-prescriptions.md`](04-prescriptions.md) §9) | `encounter` |
 | **`encounter.viewed`** (`GET /encounters/:id`), **`patient.history_viewed`** (`GET /patients/:id/encounters`) | `encounter` / `patient` |
 
 - Read logging is a separate insert after the read succeeds (a read has no transaction); a failed insert fails the request with `500` rather than returning an unlogged record (D9).
@@ -401,11 +401,11 @@ Same transaction as the write (`AuditService`, field names only, never values):
 | `IDEMPOTENCY_KEY_IN_USE` | 409 | Same key while the first request is still running (`Retry-After`); replaces the drafted `IDEMPOTENCY_IN_PROGRESS`, which became the package's own name. **Added in 5.0** |
 | `IDEMPOTENCY_KEY_INVALID` | 400 | The key is not 1–255 printable ASCII characters. **Added in 5.0** |
 | `TENANT_MISMATCH` | 409 | `X-Expected-Tenant-Id` differs from the active clinic (D7). **Added in 5.0** |
-| `NOT_PROFILE_OWNER` | 403 | Someone else's signature or template (planned 5.5, [`04-prescriptions.md`](04-prescriptions.md) §10) |
+| `NOT_PROFILE_OWNER` | 403 | Someone else's template (**added in 5.5b**) or signature (5.5c), [`04-prescriptions.md`](04-prescriptions.md) §10 |
 | `PRESCRIBER_DETAILS_MISSING` | 422 | Signing a prescription without the profile's PRC number. **Added in 5.5a** |
 | `SIGNATURE_MISSING` | 422 | Signing a prescription that embeds a signature when none is stored (planned 5.5) |
 
-Wrong-state transitions keep the existing `409 CONFLICT`, as in Phase 4. Each code goes into `src/common/errors/error-codes.ts` and `docs/error-codes.md` (the sync test covers them) and into the OpenAPI error enum **in the sub-phase that produces it**, as the master plan §6 rule says (a code with no producer would be dead surface). 5.0 added the five marked above, 5.3 added `APPOINTMENT_OVERLAP`, `PATIENT_ARCHIVED` and `NOT_A_PRACTITIONER`, 5.4 added `RECORD_FINALIZED`, `NOT_ENCOUNTER_PRACTITIONER` and `ENCOUNTER_INCOMPLETE`, and 5.5a added `PRESCRIBER_DETAILS_MISSING`.
+Wrong-state transitions keep the existing `409 CONFLICT`, as in Phase 4. Each code goes into `src/common/errors/error-codes.ts` and `docs/error-codes.md` (the sync test covers them) and into the OpenAPI error enum **in the sub-phase that produces it**, as the master plan §6 rule says (a code with no producer would be dead surface). 5.0 added the five marked above, 5.3 added `APPOINTMENT_OVERLAP`, `PATIENT_ARCHIVED` and `NOT_A_PRACTITIONER`, 5.4 added `RECORD_FINALIZED`, `NOT_ENCOUNTER_PRACTITIONER` and `ENCOUNTER_INCOMPLETE`, 5.5a added `PRESCRIBER_DETAILS_MISSING`, and 5.5b added `NOT_PROFILE_OWNER`.
 
 ---
 
@@ -422,7 +422,7 @@ src/modules/
                      phone-number.ts (+ spec)
   practitioners/     practitioners.module.ts, practitioners.controller.ts, directory.controller.ts, dto/,
                      profiles/, schedules/ (incl. availability), directory/;
-                     5.5 adds signatures/, prescription-templates/, prescriber/ (04-prescriptions §11)
+                     5.5b added prescriber/ and prescription-templates/; 5.5c adds signatures/ (04-prescriptions §11)
   service-catalog/   service-catalog.module.ts, services.controller.ts, services.service.ts, dto/
   appointments/      (built in 5.3) appointments.module.ts, two controllers, dto/,
                      booking/ (incl. overlap mapping and rules), lifecycle/ (transitions, appointment.policy.ts),
@@ -536,7 +536,7 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 | M4 | **5.2 Practitioners, directory, services** | §12.4 green; guide updated. **Done:** practitioners and directory 2026-11-25, services 2026-11-26 ([`04-services-catalog.md`](04-services-catalog.md)) |
 | M5 | **5.3 Appointments** | **Done (2026-11-27).** §12.5 green; guide updated ([`04-appointments.md`](04-appointments.md) §15) |
 | M6 | **5.4 Encounters** (without prescriptions) | **Done (2026-11-29).** §12.6 except prescriptions green; immutability part of §12.1 green ([`04-encounters.md`](04-encounters.md) §17) |
-| M7 | **5.5 Prescriptions and ICD-10** (ICD-10 only with D8; prescriptions per [`04-prescriptions.md`](04-prescriptions.md) §14) | §12.6 prescriptions and [`04-prescriptions.md`](04-prescriptions.md) §12 green. **5.5a done (2026-12-01)**; 5.5b, 5.5c and ICD-10 open |
+| M7 | **5.5 Prescriptions and ICD-10** (ICD-10 only with D8; prescriptions per [`04-prescriptions.md`](04-prescriptions.md) §14) | §12.6 prescriptions and [`04-prescriptions.md`](04-prescriptions.md) §12 green. **5.5a and 5.5b done (2026-12-01)**; 5.5c and ICD-10 open |
 | M8 | Completion: the dev seed, authorization matrix and isolation matrix were extended sub-phase by sub-phase (§3.3); here they are reviewed as a whole, the seed is re-run twice, and log hygiene is added | §12.8–§12.11 green; `npm run db:seed:dev` twice creates nothing new |
 | M9 | Docs (§15) and plan sync (`plan.md` and §19 "As Built") | Lint, format, typecheck, unit, e2e and Docker build green |
 
@@ -696,4 +696,8 @@ Built and verified, without prescriptions and ICD-10 lookup (5.5). Details, devi
 ### Sub-phase 5.5a — prescriptions in the consultation (part of M7), 2026-12-01
 
 Built and verified: writing a prescription in a draft consultation (`PUT`/`DELETE /encounters/:encounterId/prescription`) and issuing it when the consultation is signed (a per-clinic `RX-` number and a snapshot of prescriber, clinic, branch and patient), the tables `prescriptions` and `prescription_items` with the immutability trigger of §7.7 attached, and `PRESCRIBER_DETAILS_MISSING`. Templates, printing and stored signatures are 5.5b and 5.5c. Details, deviations (a shared `EncounterDraftWriter`, the profile read through the encounter in 5.5a, assumptions for the open prescription questions) and what was not verified: [`04-prescriptions.md`](04-prescriptions.md) §17.
+
+### Sub-phase 5.5b — prescription templates and printing (part of M7), 2026-12-01
+
+Built and verified: each doctor's prescription template (`GET`/`PUT /practitioners/:profileId/prescription-template`, a specimen preview), the branch phone, and the print document (`GET /encounters/:encounterId/prescription/print`: a draft preview from live data, an issued prescription from its snapshot only; logged), with the template lines and the doctor's hours copied at signing, and `NOT_PROFILE_OWNER`. The stored signature is 5.5c. Details and deviations (the template routes declare `directory.read` and the service applies the "own or manager" rule; the preview route sits in the encounters module): [`04-prescriptions.md`](04-prescriptions.md) §17.
 

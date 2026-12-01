@@ -50,6 +50,7 @@ model Tenant {
   encounterAmendments   EncounterAmendment[]
   prescriptions         Prescription[]
   prescriptionItems     PrescriptionItem[]
+  prescriptionTemplates PrescriptionTemplate[]
 
   rolePermissions RolePermission[]
   membershipRoles MembershipRole[]
@@ -58,16 +59,18 @@ model Tenant {
 }
 
 model Branch {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  tenantId    String   @map("tenant_id") @db.Uuid
-  name        String
-  addressLine String?  @map("address_line")
-  city        String?
-  province    String?
-  timezone    String?
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  name         String
+  addressLine  String?  @map("address_line")
+  city         String?
+  province     String?
+  timezone     String?
+  /// E.164. Printed on prescriptions instead of the clinic's phone when set (5.5b).
+  contactPhone String?  @map("contact_phone")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
@@ -107,16 +110,18 @@ model TenantMembership {
   appointmentsCreated        Appointment[] @relation("AppointmentCreatedBy")
   appointmentsUpdated        Appointment[] @relation("AppointmentUpdatedBy")
 
-  encountersAsPractitioner Encounter[]          @relation("EncounterPractitioner")
-  encountersFinalized      Encounter[]          @relation("EncounterFinalizedBy")
-  encountersCreated        Encounter[]          @relation("EncounterCreatedBy")
-  encountersUpdated        Encounter[]          @relation("EncounterUpdatedBy")
-  vitalSignsRecorded       VitalSigns[]         @relation("VitalSignsRecordedBy")
-  diagnosesCreated         Diagnosis[]          @relation("DiagnosisCreatedBy")
-  diagnosesUpdated         Diagnosis[]          @relation("DiagnosisUpdatedBy")
-  amendmentsAuthored       EncounterAmendment[] @relation("EncounterAmendmentAuthor")
-  prescriptionsCreated     Prescription[]       @relation("PrescriptionCreatedBy")
-  prescriptionsUpdated     Prescription[]       @relation("PrescriptionUpdatedBy")
+  encountersAsPractitioner     Encounter[]            @relation("EncounterPractitioner")
+  encountersFinalized          Encounter[]            @relation("EncounterFinalizedBy")
+  encountersCreated            Encounter[]            @relation("EncounterCreatedBy")
+  encountersUpdated            Encounter[]            @relation("EncounterUpdatedBy")
+  vitalSignsRecorded           VitalSigns[]           @relation("VitalSignsRecordedBy")
+  diagnosesCreated             Diagnosis[]            @relation("DiagnosisCreatedBy")
+  diagnosesUpdated             Diagnosis[]            @relation("DiagnosisUpdatedBy")
+  amendmentsAuthored           EncounterAmendment[]   @relation("EncounterAmendmentAuthor")
+  prescriptionsCreated         Prescription[]         @relation("PrescriptionCreatedBy")
+  prescriptionsUpdated         Prescription[]         @relation("PrescriptionUpdatedBy")
+  prescriptionTemplatesCreated PrescriptionTemplate[] @relation("PrescriptionTemplateCreatedBy")
+  prescriptionTemplatesUpdated PrescriptionTemplate[] @relation("PrescriptionTemplateUpdatedBy")
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])

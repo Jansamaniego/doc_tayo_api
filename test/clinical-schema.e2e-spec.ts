@@ -1295,6 +1295,112 @@ describe('clinical schema foundations (real PostgreSQL)', () => {
         );
       });
 
+      describe('prescription templates and the branch phone (5.5b)', () => {
+        const insertTemplate = async (
+          client: PrismaClient,
+          parts: Parts,
+          profileId: string,
+          {
+            headerLines = '{}',
+            footerNote = null,
+            paperSize = 'half_letter',
+            version = 1,
+          }: {
+            headerLines?: string;
+            footerNote?: string | null;
+            paperSize?: string;
+            version?: number;
+          } = {},
+        ) =>
+          client.$executeRawUnsafe(
+            `INSERT INTO prescription_templates (id, tenant_id, practitioner_profile_id, header_lines, footer_note,
+               paper_size, version, created_by_membership_id, updated_by_membership_id, updated_at)
+             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::text[], $4, $5::prescription_paper_size, $6,
+               $7::uuid, $7::uuid, now())`,
+            parts.tenantId,
+            profileId,
+            headerLines,
+            footerNote,
+            paperSize,
+            version,
+            parts.membershipId,
+          );
+        const profileFor = async (parts: Parts) =>
+          (
+            await owner.practitionerProfile.create({
+              data: {
+                tenantId: parts.tenantId,
+                membershipId: parts.membershipId,
+                displayName: 'Dr. A',
+              },
+            })
+          ).id;
+
+        it('one template per profile, never another clinic’s, with checks', async () => {
+          const a = await clinicWithEncounterParts('tpl-a');
+          const b = await clinicWithEncounterParts('tpl-b');
+          const profileA = await profileFor(a);
+          const profileB = await profileFor(b);
+          await expect(insertTemplate(owner, a, profileB)).rejects.toThrow(
+            /foreign key|23503/i,
+          );
+          for (const bad of [
+            { headerLines: '{a,b,c,d}' },
+            { footerNote: '  ' },
+            { footerNote: 'x'.repeat(301) },
+            { version: 0 },
+          ]) {
+            await expect(
+              insertTemplate(owner, a, profileA, bad),
+              JSON.stringify(bad).slice(0, 80),
+            ).rejects.toThrow(/check|23514/i);
+          }
+          await expect(
+            insertTemplate(owner, a, profileA, { paperSize: 'b5' }),
+          ).rejects.toThrow(/invalid input value|22P02/i);
+          await insertTemplate(app, a, profileA, { headerLines: '{a,b,c}' });
+          await expect(insertTemplate(app, a, profileA)).rejects.toThrow(
+            /unique|23505/i,
+          );
+          await app.$executeRawUnsafe(
+            `UPDATE prescription_templates SET footer_note = 'x', version = version + 1`,
+          );
+          await expect(
+            app.$executeRawUnsafe(`DELETE FROM prescription_templates`),
+          ).rejects.toThrow(/permission denied|42501/i);
+        });
+
+        it('a branch phone is in E.164', async () => {
+          const parts = await clinicWithEncounterParts('phone');
+          await expect(
+            owner.$executeRawUnsafe(
+              `UPDATE branches SET contact_phone = '0281234567' WHERE id = $1::uuid`,
+              parts.branchId,
+            ),
+          ).rejects.toThrow(/check|23514/i);
+          await app.$executeRawUnsafe(
+            `UPDATE branches SET contact_phone = '+63281234567' WHERE id = $1::uuid`,
+            parts.branchId,
+          );
+        });
+
+        it('a prescription issued before templates existed has no template lines', async () => {
+          const parts = await clinicWithEncounterParts('rx-old');
+          const encounterId = await insertEncounter(owner, parts);
+          await insertPrescription(owner, parts, encounterId, ISSUED);
+          expect(
+            await owner.prescription.findFirstOrThrow({
+              where: { encounterId },
+            }),
+          ).toMatchObject({
+            prescriberHeaderLines: [],
+            clinicHoursLines: [],
+            prescriberFooterNote: null,
+            paperSize: null,
+          });
+        });
+      });
+
       it('the runtime role edits and removes a draft’s prescription', async () => {
         const parts = await clinicWithEncounterParts('rx');
         const encounterId = await insertEncounter(app, parts);

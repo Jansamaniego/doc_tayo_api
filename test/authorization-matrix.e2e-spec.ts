@@ -50,6 +50,12 @@ const EXPECTED: Record<string, string[]> = {
   'PATCH practitioners/:profileId': ['practitioners.manage'],
   'PUT practitioners/:profileId/schedule': ['practitioners.manage'],
   'GET practitioners/:profileId/availability': ['directory.read'],
+  // The service also requires the caller's own profile (with encounters.sign) or practitioners.manage (plans/04-prescriptions §5.2).
+  'GET practitioners/:profileId/prescription-template': ['directory.read'],
+  'PUT practitioners/:profileId/prescription-template': ['directory.read'],
+  'GET practitioners/:profileId/prescription-template/preview': [
+    'directory.read',
+  ],
   'GET services': ['services.read'],
   'POST services': ['services.manage'],
   'GET services/:serviceId': ['services.read'],
@@ -82,6 +88,7 @@ const EXPECTED: Record<string, string[]> = {
   'POST encounters/:encounterId/void': ['encounters.sign'],
   'PUT encounters/:encounterId/prescription': ['encounters.document'],
   'DELETE encounters/:encounterId/prescription': ['encounters.document'],
+  'GET encounters/:encounterId/prescription/print': ['encounters.read'],
   'GET patients/:patientId/encounters': ['encounters.read'],
 };
 

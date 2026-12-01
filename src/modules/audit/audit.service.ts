@@ -42,10 +42,15 @@ export function changedFieldNames(
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
 ): string[] {
-  const same = (a: unknown, b: unknown) =>
-    a instanceof Date && b instanceof Date
-      ? a.getTime() === b.getTime()
-      : a === b;
+  const same = (a: unknown, b: unknown): boolean => {
+    if (a instanceof Date && b instanceof Date)
+      return a.getTime() === b.getTime();
+    if (Array.isArray(a) && Array.isArray(b))
+      return (
+        a.length === b.length && a.every((item, index) => same(item, b[index]))
+      );
+    return a === b;
+  };
   return Object.keys(patch)
     .filter(
       (key) => patch[key] !== undefined && !same(current[key], patch[key]),

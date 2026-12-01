@@ -55,6 +55,9 @@ export class BranchesService {
           }),
           ...(dto.city !== undefined && { city: dto.city }),
           ...(dto.province !== undefined && { province: dto.province }),
+          ...(dto.contactPhone !== undefined && {
+            contactPhone: dto.contactPhone,
+          }),
           ...(dto.timezone !== undefined && { timezone: dto.timezone }),
           ...(dto.isActive !== undefined && { isActive: dto.isActive }),
         },
@@ -75,6 +78,7 @@ export class BranchesService {
       ...(dto.addressLine !== undefined && { addressLine: dto.addressLine }),
       ...(dto.city !== undefined && { city: dto.city }),
       ...(dto.province !== undefined && { province: dto.province }),
+      ...(dto.contactPhone !== undefined && { contactPhone: dto.contactPhone }),
       ...(dto.timezone !== undefined && { timezone: dto.timezone }),
       ...(dto.isActive !== undefined && { isActive: dto.isActive }),
     };

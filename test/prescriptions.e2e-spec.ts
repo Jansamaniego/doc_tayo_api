@@ -252,6 +252,75 @@ describe('prescriptions (real PostgreSQL)', () => {
       where: { action },
       orderBy: { occurredAt: 'asc' },
     });
+  const profileIdOf = async (email: string, clinic: Clinic = a) =>
+    (
+      await owner.practitionerProfile.findFirstOrThrow({
+        where: { membershipId: member(email, clinic) },
+      })
+    ).id;
+  const getTemplate = (profileId: string, token = asDoctor()) =>
+    send(
+      'get',
+      `/practitioners/${profileId}/prescription-template`,
+      undefined,
+      token,
+    );
+  const putTemplate = (profileId: string, body: object, token = asDoctor()) =>
+    send(
+      'put',
+      `/practitioners/${profileId}/prescription-template`,
+      body,
+      token,
+    );
+  const previewTemplate = (
+    profileId: string,
+    branchId: string | undefined,
+    token = asDoctor(),
+  ) => {
+    const pending = http()
+      .get(`${API}/practitioners/${profileId}/prescription-template/preview`)
+      .set('Authorization', token);
+    return branchId === undefined ? pending : pending.query({ branchId });
+  };
+  const printPrescription = (id: string, token = asDoctor()) =>
+    send('get', `/encounters/${id}/prescription/print`, undefined, token);
+  const TEMPLATE = {
+    headerLines: ['Diplomate, Philippine Academy of Family Physicians'],
+    footerNote: 'Please bring this prescription on your next visit.',
+    showClinicHours: true,
+    embedSignature: true,
+    paperSize: 'a5',
+  };
+  /** Monday to Friday 9:00-12:00 at the main branch, and Saturday morning at another one. */
+  const giveDoctorASchedule = async () => {
+    const profileId = await profileIdOf('a-doctor@example.com');
+    const annexId = (
+      await owner.branch.create({
+        data: { tenantId: a.tenantId, name: 'Annex' },
+      })
+    ).id;
+    await owner.practitionerSchedule.createMany({
+      data: [
+        ...[1, 2, 3, 4, 5].map((weekday) => ({
+          tenantId: a.tenantId,
+          practitionerProfileId: profileId,
+          branchId: a.branchId,
+          weekday,
+          startMinute: 540,
+          endMinute: 720,
+        })),
+        {
+          tenantId: a.tenantId,
+          practitionerProfileId: profileId,
+          branchId: annexId,
+          weekday: 6,
+          startMinute: 540,
+          endMinute: 720,
+        },
+      ],
+    });
+    return profileId;
+  };
 
   describe('writing a prescription', () => {
     it('saves the items in order on a draft and answers with the whole consultation', async () => {
@@ -689,6 +758,419 @@ describe('prescriptions (real PostgreSQL)', () => {
         items: [PARACETAMOL],
       }).expect(200);
       expect(res.headers['cache-control']).toBe('no-store');
+    });
+  });
+
+  describe('prescription templates (5.5b)', () => {
+    it('answers the defaults, with version 0, until the first save', async () => {
+      const profileId = await profileIdOf('a-doctor@example.com');
+      expect((await getTemplate(profileId).expect(200)).body.data).toEqual({
+        profileId,
+        headerLines: [],
+        footerNote: null,
+        showClinicHours: false,
+        embedSignature: true,
+        paperSize: 'half_letter',
+        version: 0,
+        updatedAt: null,
+      });
+    });
+
+    it('the doctor creates and edits their own template, with optimistic locking', async () => {
+      const profileId = await profileIdOf('a-doctor@example.com');
+      const created = (
+        await putTemplate(profileId, { ...TEMPLATE, version: 0 }).expect(200)
+      ).body.data;
+      expect(created).toMatchObject({ ...TEMPLATE, profileId, version: 1 });
+      expectError(
+        await putTemplate(profileId, { ...TEMPLATE, version: 0 }),
+        409,
+        'VERSION_CONFLICT',
+      );
+      const edited = (
+        await putTemplate(profileId, {
+          ...TEMPLATE,
+          headerLines: ['Adult Cardiology', 'Fellow, PHA'],
+          footerNote: null,
+          version: 1,
+        }).expect(200)
+      ).body.data;
+      expect(edited).toMatchObject({
+        headerLines: ['Adult Cardiology', 'Fellow, PHA'],
+        footerNote: null,
+        version: 2,
+      });
+      expectError(
+        await putTemplate(profileId, { ...TEMPLATE, version: 1 }),
+        409,
+        'VERSION_CONFLICT',
+      );
+      // A save that changes nothing keeps the version and writes no audit row.
+      const unchanged = (
+        await putTemplate(profileId, {
+          ...TEMPLATE,
+          headerLines: ['Adult Cardiology', 'Fellow, PHA'],
+          footerNote: null,
+          version: 2,
+        }).expect(200)
+      ).body.data;
+      expect(unchanged.version).toBe(2);
+      expect(
+        (await auditRows('practitioner.prescription_template_saved')).map(
+          (row) => [row.entityType, row.entityId, row.changedFields],
+        ),
+      ).toEqual([
+        [
+          'practitioner_profile',
+          profileId,
+          [
+            'embedSignature',
+            'footerNote',
+            'headerLines',
+            'paperSize',
+            'showClinicHours',
+          ],
+        ],
+        ['practitioner_profile', profileId, ['footerNote', 'headerLines']],
+      ]);
+    });
+
+    it('validates the template', async () => {
+      const profileId = await profileIdOf('a-doctor@example.com');
+      const cases: [object, Record<string, string[]>][] = [
+        [
+          { ...TEMPLATE, headerLines: ['a', 'b', 'c', 'd'] },
+          { headerLines: ['OUT_OF_RANGE'] },
+        ],
+        [
+          { ...TEMPLATE, headerLines: ['x'.repeat(121)] },
+          { headerLines: ['TOO_LONG'] },
+        ],
+        [{ ...TEMPLATE, headerLines: ['  '] }, { headerLines: ['REQUIRED'] }],
+        [
+          { ...TEMPLATE, footerNote: 'x'.repeat(301) },
+          { footerNote: ['TOO_LONG'] },
+        ],
+        [{ ...TEMPLATE, paperSize: 'b5' }, { paperSize: ['INVALID_VALUE'] }],
+        [{ ...TEMPLATE, version: -1 }, { version: ['OUT_OF_RANGE'] }],
+        [
+          { ...TEMPLATE, version: 0, profileId: 'x' },
+          { profileId: ['UNKNOWN_FIELD'] },
+        ],
+      ];
+      for (const [body, expected] of cases) {
+        const res = await putTemplate(profileId, {
+          version: 0,
+          ...body,
+        }).expect(400);
+        expect(fieldCodes(res.body), JSON.stringify(body).slice(0, 80)).toEqual(
+          expected,
+        );
+      }
+      expect(await owner.prescriptionTemplate.count()).toBe(0);
+    });
+
+    it('a clinic admin or owner may set up a doctor’s template; other staff and other doctors may not', async () => {
+      const profileId = await profileIdOf('a-doctor@example.com');
+      const asAdmin = as(a, 'a-admin@example.com');
+      await getTemplate(profileId, asAdmin).expect(200);
+      await putTemplate(profileId, { ...TEMPLATE, version: 0 }, asAdmin).expect(
+        200,
+      );
+      await previewTemplate(profileId, a.branchId, asAdmin).expect(200);
+      await getTemplate(profileId, as(a, 'a-owner@example.com')).expect(200);
+      for (const email of [
+        'a-doctor2@example.com',
+        'a-nurse@example.com',
+        'a-recep@example.com',
+      ]) {
+        const token = as(a, email);
+        expectError(
+          await getTemplate(profileId, token),
+          403,
+          'NOT_PROFILE_OWNER',
+        );
+        expectError(
+          await putTemplate(profileId, { ...TEMPLATE, version: 1 }, token),
+          403,
+          'NOT_PROFILE_OWNER',
+        );
+        expectError(
+          await previewTemplate(profileId, a.branchId, token),
+          403,
+          'NOT_PROFILE_OWNER',
+        );
+      }
+      expectError(await getTemplate(MISSING), 404, 'NOT_FOUND');
+      expectError(
+        await getTemplate(await profileIdOf('b-doctor@example.com', b)),
+        404,
+        'NOT_FOUND',
+      );
+    });
+
+    it('previews a specimen for a branch, with a sample patient and no signature, and logs nothing', async () => {
+      const profileId = await giveDoctorASchedule();
+      await putTemplate(profileId, { ...TEMPLATE, version: 0 }).expect(200);
+      const specimen = (
+        await previewTemplate(profileId, a.branchId).expect(200)
+      ).body.data;
+      expect(specimen).toMatchObject({
+        isDraft: false,
+        isSpecimen: true,
+        paperSize: 'a5',
+        prescriptionNumber: null,
+        issuedAt: null,
+        header: {
+          clinicName: 'clinic-a Clinic',
+          branchName: 'Main',
+          branchAddress: '12 Rizal St., Quezon City, Metro Manila',
+          contactPhone: '+639171234567',
+          prescriberName: 'Dr. a-doctor@example.com',
+          specialization: 'Family Medicine',
+          headerLines: TEMPLATE.headerLines,
+          clinicHoursLines: ['Mon–Fri 9:00 AM–12:00 PM'],
+        },
+        patient: { date: '2026-12-07' },
+        footer: {
+          prcLicenseNumber: '0123456',
+          ptrNumber: 'PTR-2026-77',
+          footerNote: TEMPLATE.footerNote,
+          signature: null,
+          signatureLine: 'none',
+        },
+      });
+      expect(specimen.items.length).toBeGreaterThan(0);
+      expect(JSON.stringify(specimen)).not.toMatch(/PatientMarker/);
+      expectError(
+        await previewTemplate(profileId, undefined),
+        400,
+        'VALIDATION_FAILED',
+      );
+      expectError(
+        await previewTemplate(profileId, b.branchId),
+        404,
+        'NOT_FOUND',
+      );
+      expect(await auditRows('encounter.prescription_printed')).toHaveLength(0);
+    });
+
+    it('never lets a template answer be cached', async () => {
+      const profileId = await profileIdOf('a-doctor@example.com');
+      for (const res of [
+        await getTemplate(profileId).expect(200),
+        await previewTemplate(profileId, a.branchId).expect(200),
+      ]) {
+        expect(res.headers['cache-control']).toBe('no-store');
+      }
+    });
+  });
+
+  describe('branch contact phone (5.5b, P6)', () => {
+    const patchBranch = (body: object) =>
+      send(
+        'patch',
+        `/branches/${a.branchId}`,
+        body,
+        as(a, 'a-owner@example.com'),
+      );
+
+    it('is set, returned and cleared; a number not in E.164 is refused', async () => {
+      expect(
+        (await patchBranch({ contactPhone: '+63281234567' }).expect(200)).body
+          .data.contactPhone,
+      ).toBe('+63281234567');
+      expect(
+        fieldCodes(
+          (await patchBranch({ contactPhone: '0281234567' }).expect(400)).body,
+        ),
+      ).toEqual({ contactPhone: ['INVALID_FORMAT'] });
+      expect(
+        (await patchBranch({ contactPhone: null }).expect(200)).body.data
+          .contactPhone,
+      ).toBeNull();
+    });
+
+    it('is printed instead of the clinic’s phone when set', async () => {
+      await patchBranch({ contactPhone: '+63281234567' }).expect(200);
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id);
+      await sign(draft.id, saved.version).expect(200);
+      expect(await storedPrescription(draft.id)).toMatchObject({
+        clinicContactPhone: '+63281234567',
+      });
+    });
+  });
+
+  describe('the print document (5.5b)', () => {
+    it('previews a draft with live details, no number and no signature line, and logs the read', async () => {
+      const profileId = await giveDoctorASchedule();
+      await putTemplate(profileId, { ...TEMPLATE, version: 0 }).expect(200);
+      const draft = await draftFor();
+      await prescribed(draft.id, {
+        items: [AMOXICILLIN],
+        notes: 'Return after 7 days',
+      });
+      const document = (await printPrescription(draft.id).expect(200)).body
+        .data;
+      expect(document).toEqual({
+        isDraft: true,
+        isSpecimen: false,
+        paperSize: 'a5',
+        prescriptionNumber: null,
+        issuedAt: null,
+        header: {
+          clinicName: 'clinic-a Clinic',
+          branchName: 'Main',
+          branchAddress: '12 Rizal St., Quezon City, Metro Manila',
+          contactPhone: '+639171234567',
+          contactEmail: 'clinic-a@clinic.test',
+          prescriberName: 'Dr. a-doctor@example.com',
+          specialization: 'Family Medicine',
+          headerLines: TEMPLATE.headerLines,
+          clinicHoursLines: ['Mon–Fri 9:00 AM–12:00 PM'],
+        },
+        patient: {
+          fullName: 'Juana Santos PatientMarker',
+          ageYears: 36,
+          sex: 'female',
+          address: '5 Mabini St., Pasig',
+          date: '2026-12-07',
+        },
+        items: [{ position: 1, ...AMOXICILLIN }],
+        notes: 'Return after 7 days',
+        footer: {
+          prescriberName: 'Dr. a-doctor@example.com',
+          prcLicenseNumber: '0123456',
+          ptrNumber: 'PTR-2026-77',
+          footerNote: TEMPLATE.footerNote,
+          signature: null,
+          signatureLine: 'none',
+        },
+      });
+      expect(await auditRows('encounter.prescription_printed')).toEqual([
+        expect.objectContaining({
+          entityType: 'encounter',
+          entityId: draft.id,
+          actorMembershipId: member('a-doctor@example.com'),
+          changedFields: [],
+        }),
+      ]);
+    });
+
+    it('prints an issued prescription from its snapshot only, whatever changes later', async () => {
+      const profileId = await giveDoctorASchedule();
+      await putTemplate(profileId, { ...TEMPLATE, version: 0 }).expect(200);
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id);
+      await sign(draft.id, saved.version).expect(200);
+      const issued = (await printPrescription(draft.id).expect(200)).body.data;
+      expect(issued).toMatchObject({
+        isDraft: false,
+        prescriptionNumber: 'RX-000001',
+        issuedAt: NOW,
+        paperSize: 'a5',
+        header: {
+          headerLines: TEMPLATE.headerLines,
+          clinicHoursLines: ['Mon–Fri 9:00 AM–12:00 PM'],
+        },
+        patient: { date: '2026-12-07' },
+        footer: {
+          footerNote: TEMPLATE.footerNote,
+          signature: null,
+          signatureLine: 'wet',
+        },
+      });
+
+      await putTemplate(profileId, {
+        ...TEMPLATE,
+        headerLines: [],
+        footerNote: null,
+        showClinicHours: false,
+        paperSize: 'letter',
+        version: 1,
+      }).expect(200);
+      await owner.practitionerSchedule.deleteMany({});
+      await owner.practitionerProfile.update({
+        where: { id: profileId },
+        data: { displayName: 'Renamed', ptrNumber: null },
+      });
+      await owner.branch.update({
+        where: { id: a.branchId },
+        data: { name: 'Renamed', contactPhone: '+63281234567' },
+      });
+      clock.setTime('2026-12-20T01:00:00.000Z');
+      expect((await printPrescription(draft.id).expect(200)).body.data).toEqual(
+        issued,
+      );
+    });
+
+    it('a template without clinic hours prints none', async () => {
+      const profileId = await giveDoctorASchedule();
+      await putTemplate(profileId, {
+        ...TEMPLATE,
+        showClinicHours: false,
+        version: 0,
+      }).expect(200);
+      const draft = await draftFor();
+      await prescribed(draft.id);
+      expect(
+        (await printPrescription(draft.id).expect(200)).body.data.header
+          .clinicHoursLines,
+      ).toEqual([]);
+    });
+
+    it('needs a prescription that is not voided, and is for clinical roles only', async () => {
+      const draft = await draftFor();
+      expectError(await printPrescription(draft.id), 404, 'NOT_FOUND');
+      expectError(await printPrescription(MISSING), 404, 'NOT_FOUND');
+      const saved = await prescribed(draft.id);
+      await printPrescription(draft.id, asNurse()).expect(200);
+      for (const email of ['a-recep@example.com', 'a-admin@example.com']) {
+        expectError(
+          await printPrescription(draft.id, as(a, email)),
+          403,
+          'FORBIDDEN',
+        );
+      }
+      await send(
+        'post',
+        `/encounters/${draft.id}/void`,
+        { version: saved.version, reason: 'Wrong patient' },
+        asDoctor(),
+      ).expect(200);
+      expectError(await printPrescription(draft.id), 409, 'CONFLICT');
+    });
+
+    it('a print that cannot be logged fails and returns nothing', async () => {
+      const draft = await draftFor();
+      await prescribed(draft.id, {
+        items: [{ genericName: 'DRUG-MARKER', instructions: 'x' }],
+      });
+      await owner.$executeRawUnsafe(
+        `REVOKE INSERT ON audit_logs FROM doctayo_app`,
+      );
+      try {
+        const res = await printPrescription(draft.id);
+        expectError(res, 500, 'INTERNAL_ERROR');
+        expect(res.body.data).toBeUndefined();
+        expect(JSON.stringify(res.body)).not.toMatch(/MARKER/);
+      } finally {
+        await owner.$executeRawUnsafe(
+          `GRANT INSERT ON audit_logs TO doctayo_app`,
+        );
+      }
+    });
+
+    it('another clinic’s prescription is NOT_FOUND', async () => {
+      const tokenB = asDoctorB();
+      const draftB = await draftFor({
+        clinic: b,
+        doctorEmail: 'b-doctor@example.com',
+        token: tokenB,
+      });
+      await prescribed(draftB.id, { items: [PARACETAMOL] }, tokenB);
+      expectError(await printPrescription(draftB.id), 404, 'NOT_FOUND');
     });
   });
 

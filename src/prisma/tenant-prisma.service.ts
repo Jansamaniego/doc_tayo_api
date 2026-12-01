@@ -169,6 +169,7 @@ export interface TenantModels {
   readonly encounterAmendment: TenantClient['encounterAmendment'];
   readonly prescription: TenantClient['prescription'];
   readonly prescriptionItem: TenantClient['prescriptionItem'];
+  readonly prescriptionTemplate: TenantClient['prescriptionTemplate'];
   readonly auditLog: TenantClient['auditLog'];
 }
 
@@ -206,6 +207,7 @@ const pickModels = (client: TenantClient): TenantModels => ({
   encounterAmendment: client.encounterAmendment,
   prescription: client.prescription,
   prescriptionItem: client.prescriptionItem,
+  prescriptionTemplate: client.prescriptionTemplate,
   auditLog: client.auditLog,
 });
 
@@ -229,6 +231,7 @@ export class TenantPrismaService implements TenantModels {
   readonly encounterAmendment: TenantClient['encounterAmendment'];
   readonly prescription: TenantClient['prescription'];
   readonly prescriptionItem: TenantClient['prescriptionItem'];
+  readonly prescriptionTemplate: TenantClient['prescriptionTemplate'];
   readonly auditLog: TenantClient['auditLog'];
 
   private readonly client: TenantClient;
@@ -254,6 +257,7 @@ export class TenantPrismaService implements TenantModels {
     this.encounterAmendment = models.encounterAmendment;
     this.prescription = models.prescription;
     this.prescriptionItem = models.prescriptionItem;
+    this.prescriptionTemplate = models.prescriptionTemplate;
     this.auditLog = models.auditLog;
   }
 

@@ -24,6 +24,19 @@ describe('changedFieldNames', () => {
     ).toEqual([]);
   });
 
+  it('compares lists element by element', () => {
+    expect(
+      changedFieldNames(
+        { kept: ['a', 'b'], reordered: ['a', 'b'], shortened: ['a', 'b'] },
+        {
+          kept: ['a', 'b'],
+          reordered: ['b', 'a'],
+          shortened: ['a'],
+        },
+      ),
+    ).toEqual(['reordered', 'shortened']);
+  });
+
   it('never returns values', () => {
     const names = changedFieldNames({ secret: 'x' }, { secret: 'y' });
     expect(JSON.stringify(names)).not.toMatch(/[xy]"/);

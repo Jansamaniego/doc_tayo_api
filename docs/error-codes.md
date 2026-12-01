@@ -85,6 +85,12 @@ Every non-2xx response uses one shape:
 |---|---|---|
 | `PRESCRIBER_DETAILS_MISSING` | 422 | The doctor's profile lacks details a prescription must show. Complete the profile before signing. |
 
+**Phase 5.5b codes (prescription templates).** `NOT_PROFILE_OWNER`: reading, saving or previewing a doctor's prescription template by someone who is neither that doctor (with `encounters.sign`) nor a holder of `practitioners.manage`. From 5.5c it also covers the stored signature.
+
+| Code | HTTP | Default message |
+|---|---|---|
+| `NOT_PROFILE_OWNER` | 403 | Only the doctor themselves, or someone who manages practitioners, can do this for a doctor's profile. |
+
 ## Reserved codes
 
 Cataloged so the contract is stable. `CONFLICT` is produced by `TenantLifecycleService` (invalid tenant status transition), by invitations (inviting someone who is already a member; resending an accepted or revoked invitation) by appointments (a transition or reschedule the current status does not allow) and by consultations (sign, void or amend from the wrong status; a second consultation for one appointment; a full list of vital signs or diagnoses). `METHOD_NOT_ALLOWED` is only mapped from framework 405 exceptions (`to-api-error.ts`). `RATE_LIMITED` comes from the throttler (mapped from its 429) and from account lockout (a `DomainError`); both send a `Retry-After` header. `UNAUTHENTICATED` and `FORBIDDEN` are active since Phase 2.

@@ -16,6 +16,8 @@ import { SLOT_HOLDING_APPOINTMENT_FILTER } from '../modules/appointments/lifecyc
 import { AppointmentTransitionsService } from '../modules/appointments/lifecycle/appointment-transitions.service.js';
 import { EncounterDiagnosesService } from '../modules/encounters/diagnoses/encounter-diagnoses.service.js';
 import { EncounterPrescriptionService } from '../modules/encounters/prescriptions/encounter-prescription.service.js';
+import type { SavePrescriptionTemplateDto } from '../modules/practitioners/dto/prescription-template.dto.js';
+import { PrescriptionTemplateService } from '../modules/practitioners/prescription-templates/prescription-template.service.js';
 import { EncounterDraftingService } from '../modules/encounters/drafting/encounter-drafting.service.js';
 import { EncounterAmendmentsService } from '../modules/encounters/lifecycle/encounter-amendments.service.js';
 import { EncounterSigningService } from '../modules/encounters/lifecycle/encounter-signing.service.js';
@@ -467,6 +469,19 @@ export async function seedDev(
     week: officeHours('Main', [1, 3, 5]),
   });
 
+  await ensureSamplePrescriptionTemplate(app, {
+    tenantId,
+    actingEmail: DEV_SEED.ownerEmail,
+    practitionerEmail: DEV_SEED.doctorEmail,
+    template: {
+      headerLines: ['Diplomate, Philippine Academy of Family Physicians'],
+      footerNote: 'Please bring this prescription on your next visit.',
+      showClinicHours: true,
+      embedSignature: true,
+      paperSize: 'half_letter',
+    },
+  });
+
   await ensureSampleAppointments(app, {
     tenantId,
     actingEmail: DEV_SEED.receptionistEmail,
@@ -567,6 +582,39 @@ async function ensureSampleServices(
  * A practitioner profile with a weekly schedule for a seeded doctor. Only
  * created when the member has no profile, so a schedule changed by hand stays.
  */
+/**
+ * Gives a practitioner a prescription template (plans/04-prescriptions 5.5b)
+ * when they have none yet, through the real service, as a member who manages
+ * practitioners. Running it again changes nothing.
+ */
+async function ensureSamplePrescriptionTemplate(
+  app: INestApplicationContext,
+  {
+    tenantId,
+    actingEmail,
+    practitionerEmail,
+    template,
+  }: {
+    tenantId: string;
+    actingEmail: string;
+    practitionerEmail: string;
+    template: Omit<SavePrescriptionTemplateDto, 'version'>;
+  },
+): Promise<void> {
+  const prisma = app.get(PrismaService);
+  const profile = await prisma.practitionerProfile.findFirstOrThrow({
+    where: { tenantId, membership: { user: { email: practitionerEmail } } },
+    select: { id: true, prescriptionTemplate: { select: { id: true } } },
+  });
+  if (profile.prescriptionTemplate) return;
+  await runAsMember(prisma, { tenantId, email: actingEmail }, () =>
+    app.get(PrescriptionTemplateService).savePrescriptionTemplate({
+      profileId: profile.id,
+      dto: { ...template, version: 0 },
+    }),
+  );
+}
+
 async function ensureSamplePractitioner(
   app: INestApplicationContext,
   {

@@ -25,6 +25,7 @@ export const TENANT_OWNED_MODELS = [
   'EncounterAmendment',
   'Prescription',
   'PrescriptionItem',
+  'PrescriptionTemplate',
 ] as const;
 
 /**
