@@ -3312,7 +3312,7 @@
     },
     "/api/v1/encounters/{encounterId}/sign": {
       "post": {
-        "description": "Only its own practitioner, with an assessment or a diagnosis. Completes a checked-in appointment. Irreversible: afterwards only amendments can be added.",
+        "description": "Only its own practitioner, with an assessment or a diagnosis. Issues the prescription, if there is one (its number and a copy of the doctor, clinic and patient details as they are now). Completes a checked-in appointment. Irreversible: afterwards only amendments can be added.",
         "operationId": "EncountersController_sign_v1",
         "parameters": [
           {
@@ -3387,7 +3387,7 @@
             }
           },
           "422": {
-            "description": "ENCOUNTER_INCOMPLETE.",
+            "description": "ENCOUNTER_INCOMPLETE. PRESCRIBER_DETAILS_MISSING: there is a prescription and the doctor's profile lacks a detail it must show (`details` names the profile field).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4057,6 +4057,170 @@
           }
         },
         "summary": "Remove a diagnosis",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}/prescription": {
+      "put": {
+        "description": "The whole list (1-30 items, generic name and directions required) and the notes; replaces what was saved before. Only while a draft. Answers with the whole consultation; its `version` has moved on. The prescription is numbered and issued when the consultation is signed.",
+        "operationId": "EncounterPrescriptionController_save_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePrescriptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RECORD_FINALIZED: the consultation is signed or voided; its prescription can no longer change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save the prescription",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "description": "Only while a draft. Answers with the whole consultation; its `version` has moved on. The prescription is numbered and issued when the consultation is signed.",
+        "operationId": "EncounterPrescriptionController_remove_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncounterEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation). Also when the consultation has no prescription.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RECORD_FINALIZED: the consultation is signed or voided; its prescription can no longer change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove the prescription",
         "tags": [
           "encounters"
         ],
@@ -7957,6 +8121,90 @@
           "fullName"
         ]
       },
+      "PrescriptionItemResponse": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "genericName": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string",
+            "nullable": true
+          },
+          "strength": {
+            "type": "string",
+            "nullable": true
+          },
+          "dosageForm": {
+            "type": "string",
+            "nullable": true
+          },
+          "quantity": {
+            "type": "string",
+            "nullable": true
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "position",
+          "genericName",
+          "brandName",
+          "strength",
+          "dosageForm",
+          "quantity",
+          "instructions",
+          "duration"
+        ]
+      },
+      "PrescriptionResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrescriptionItemResponse"
+            }
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "prescriptionNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "RX-000123",
+            "description": "Given when the consultation is signed; `null` while draft."
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "The signing time; `null` while draft."
+          }
+        },
+        "required": [
+          "id",
+          "items",
+          "notes",
+          "prescriptionNumber",
+          "issuedAt"
+        ]
+      },
       "EncounterPatientResponse": {
         "type": "object",
         "properties": {
@@ -8192,6 +8440,15 @@
               "$ref": "#/components/schemas/AmendmentResponse"
             }
           },
+          "prescription": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrescriptionResponse"
+              }
+            ],
+            "description": "The prescription written in this consultation, or `null`. Numbered and issued when the consultation is signed."
+          },
           "startedAt": {
             "type": "string",
             "format": "date-time"
@@ -8220,7 +8477,7 @@
           },
           "version": {
             "type": "number",
-            "description": "Send it back with every save, sign and void. Adding or removing vital signs or diagnoses moves it on too."
+            "description": "Send it back with every save, sign and void. Adding or removing vital signs, diagnoses or the prescription moves it on too."
           },
           "createdAt": {
             "type": "string",
@@ -8246,6 +8503,7 @@
           "vitalSigns",
           "diagnoses",
           "amendments",
+          "prescription",
           "startedAt",
           "finalizedAt",
           "finalizedBy",
@@ -8462,6 +8720,80 @@
             "description": "Marking it primary moves the flag from the current primary."
           }
         }
+      },
+      "PrescriptionItemDto": {
+        "type": "object",
+        "properties": {
+          "genericName": {
+            "type": "string",
+            "maxLength": 200,
+            "example": "Amoxicillin",
+            "description": "Required (Generics Act); printed above the brand."
+          },
+          "brandName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "example": "Amoxil"
+          },
+          "strength": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 50,
+            "example": "500 mg"
+          },
+          "dosageForm": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 50,
+            "example": "capsule"
+          },
+          "quantity": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 50,
+            "example": "#21"
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "One capsule three times a day",
+            "description": "The \"sig\": how to take it."
+          },
+          "duration": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 100,
+            "example": "7 days"
+          }
+        },
+        "required": [
+          "genericName",
+          "instructions"
+        ]
+      },
+      "SavePrescriptionDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "minItems": 1,
+            "maxItems": 30,
+            "description": "In the order to print. Replaces the previous list; to have no prescription, remove it instead.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrescriptionItemDto"
+            }
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000,
+            "description": "Printed below the items (e.g. a follow-up date). Saved as typed; blank or left out becomes `null`."
+          }
+        },
+        "required": [
+          "items"
+        ]
       },
       "EncounterHistoryBranchResponse": {
         "type": "object",
@@ -9542,6 +9874,7 @@
           "RECORD_FINALIZED",
           "NOT_ENCOUNTER_PRACTITIONER",
           "ENCOUNTER_INCOMPLETE",
+          "PRESCRIBER_DETAILS_MISSING",
           "CONFLICT",
           "METHOD_NOT_ALLOWED",
           "RATE_LIMITED"

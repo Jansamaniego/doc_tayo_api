@@ -48,6 +48,8 @@ model Tenant {
   vitalSigns            VitalSigns[]
   diagnoses             Diagnosis[]
   encounterAmendments   EncounterAmendment[]
+  prescriptions         Prescription[]
+  prescriptionItems     PrescriptionItem[]
 
   rolePermissions RolePermission[]
   membershipRoles MembershipRole[]
@@ -113,6 +115,8 @@ model TenantMembership {
   diagnosesCreated         Diagnosis[]          @relation("DiagnosisCreatedBy")
   diagnosesUpdated         Diagnosis[]          @relation("DiagnosisUpdatedBy")
   amendmentsAuthored       EncounterAmendment[] @relation("EncounterAmendmentAuthor")
+  prescriptionsCreated     Prescription[]       @relation("PrescriptionCreatedBy")
+  prescriptionsUpdated     Prescription[]       @relation("PrescriptionUpdatedBy")
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])

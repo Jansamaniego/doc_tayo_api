@@ -80,6 +80,8 @@ const EXPECTED: Record<string, string[]> = {
   'POST encounters/:encounterId/sign': ['encounters.sign'],
   'POST encounters/:encounterId/amendments': ['encounters.sign'],
   'POST encounters/:encounterId/void': ['encounters.sign'],
+  'PUT encounters/:encounterId/prescription': ['encounters.document'],
+  'DELETE encounters/:encounterId/prescription': ['encounters.document'],
   'GET patients/:patientId/encounters': ['encounters.read'],
 };
 

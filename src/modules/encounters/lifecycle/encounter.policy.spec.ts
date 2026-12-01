@@ -8,6 +8,7 @@ import {
   assertAmendAllowed,
   assertAppointmentCanStartEncounter,
   assertEncounterEditable,
+  assertPrescriberDetailsComplete,
   assertSignAllowed,
   assertVoidAllowed,
 } from './encounter.policy.js';
@@ -104,6 +105,41 @@ describe('encounter policy (plans/04-encounters §6, §7)', () => {
         'NOT_ENCOUNTER_PRACTITIONER',
       );
     });
+  });
+
+  describe('prescriber details for a prescription (plans/04-prescriptions §7.3)', () => {
+    it('accepts a profile with a PRC licence number, with or without a PTR number', () => {
+      expect(() =>
+        assertPrescriberDetailsComplete({
+          prcLicenseNumber: '0123456',
+          ptrNumber: null,
+        }),
+      ).not.toThrow();
+    });
+
+    it.each([null, '', '   '])(
+      'refuses a PRC licence number of %j and names the field',
+      (prcLicenseNumber) => {
+        const action = () =>
+          assertPrescriberDetailsComplete({
+            prcLicenseNumber,
+            ptrNumber: 'PTR-1',
+          });
+        expectCode(action, 'PRESCRIBER_DETAILS_MISSING');
+        expect(action).toThrow(
+          expect.objectContaining({
+            options: {
+              details: [
+                expect.objectContaining({
+                  field: 'prcLicenseNumber',
+                  code: 'REQUIRED',
+                }),
+              ],
+            },
+          }) as unknown as Error,
+        );
+      },
+    );
   });
 
   it.each(ALL_STATUSES)('voids a %s encounter only while draft', (status) => {

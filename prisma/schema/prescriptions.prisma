@@ -1,0 +1,79 @@
+// Prescriptions (plans/04-prescriptions.md §4, sub-phase 5.5a). Tenant-owned,
+// with composite relations: a row physically cannot point at another clinic's
+// encounter or prescription.
+//
+// The migration also holds what Prisma does not model: the check constraints
+// and the immutability triggers (nothing changes once the encounter has left
+// `draft`, ADR-0015).
+
+/// One per encounter. While the encounter is a draft only `notes` and the items
+/// change; signing writes the snapshot below (who prescribed, where, for whom)
+/// and from then on nothing changes. The snapshot columns are all null while
+/// draft and all filled once issued (a check constraint).
+model Prescription {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  encounterId           String   @map("encounter_id") @db.Uuid
+  notes                 String?
+  createdByMembershipId String   @map("created_by_membership_id") @db.Uuid
+  updatedByMembershipId String   @map("updated_by_membership_id") @db.Uuid
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Snapshot, written when the consultation is signed.
+  /// `RX-000123`, per clinic, from `tenant_counters` key `prescription_number`.
+  prescriptionNumber         String?     @map("prescription_number")
+  issuedAt                   DateTime?   @map("issued_at") @db.Timestamptz(6)
+  prescriberName             String?     @map("prescriber_name")
+  prescriberSpecialization   String?     @map("prescriber_specialization")
+  prescriberPrcLicenseNumber String?     @map("prescriber_prc_license_number")
+  prescriberPtrNumber        String?     @map("prescriber_ptr_number")
+  clinicName                 String?     @map("clinic_name")
+  branchName                 String?     @map("branch_name")
+  branchAddress              String?     @map("branch_address")
+  clinicContactPhone         String?     @map("clinic_contact_phone")
+  clinicContactEmail         String?     @map("clinic_contact_email")
+  patientFullName            String?     @map("patient_full_name")
+  patientSex                 PatientSex? @map("patient_sex")
+  patientBirthDate           DateTime?   @map("patient_birth_date") @db.Date
+  /// Whole years on the issue date, in the branch's time zone.
+  patientAgeYears            Int?        @map("patient_age_years")
+  patientAddress             String?     @map("patient_address")
+
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  encounter       Encounter          @relation(fields: [tenantId, encounterId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember TenantMembership   @relation("PrescriptionCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember TenantMembership   @relation("PrescriptionUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  items           PrescriptionItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, encounterId])
+  @@unique([tenantId, prescriptionNumber])
+  @@map("prescriptions")
+}
+
+/// One line of a prescription: generic name first (Generics Act), the brand
+/// optional. `position` is 1-30, in the order the doctor wrote them.
+model PrescriptionItem {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  prescriptionId String   @map("prescription_id") @db.Uuid
+  position       Int
+  genericName    String   @map("generic_name")
+  brandName      String?  @map("brand_name")
+  strength       String?
+  dosageForm     String?  @map("dosage_form")
+  quantity       String?
+  /// The "sig": how to take it.
+  instructions   String
+  duration       String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  prescription Prescription @relation(fields: [tenantId, prescriptionId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, prescriptionId, position])
+  @@map("prescription_items")
+}

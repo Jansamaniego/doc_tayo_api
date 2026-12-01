@@ -1,8 +1,8 @@
-# Consultations: frontend integration guide (backend sub-phase 5.4)
+# Consultations: frontend integration guide (backend sub-phases 5.4 and 5.5a)
 
-For the people (or AI agent) building the DocTayo web app's consultation screens (frontend Phase 10). Read [frontend-integration.md](frontend-integration.md) first for sign-in, tokens, clinic selection, errors and conventions, and the "Rules that apply to every clinical request" in [clinical-integration.md](clinical-integration.md). **The exact request and response shapes are in [openapi.json](openapi.json)** (tag `encounters`; 82 operations in total). This guide covers what that file cannot say: which call each screen makes, the rules behind each answer, and what to show for each error.
+For the people (or AI agent) building the DocTayo web app's consultation screens (frontend Phase 10). Read [frontend-integration.md](frontend-integration.md) first for sign-in, tokens, clinic selection, errors and conventions, and the "Rules that apply to every clinical request" in [clinical-integration.md](clinical-integration.md). **The exact request and response shapes are in [openapi.json](openapi.json)** (tag `encounters`; 84 operations in total). This guide covers what that file cannot say: which call each screen makes, the rules behind each answer, and what to show for each error.
 
-The API calls a consultation an **encounter**: one time a patient is seen. Paths below leave out the `/api/v1` prefix. Prescriptions and the ICD-10 code search arrive with backend sub-phase 5.5 ([Not available yet](#not-available-yet)).
+The API calls a consultation an **encounter**: one time a patient is seen. Paths below leave out the `/api/v1` prefix. Writing a prescription is available since backend sub-phase 5.5a ([part F](#f-the-prescription)); printing it (header, footer, the doctor's signature) and the ICD-10 code search follow ([Not available yet](#not-available-yet)).
 
 | Part | Screens | Calls |
 |---|---|---|
@@ -11,6 +11,7 @@ The API calls a consultation an **encounter**: one time a patient is seen. Paths
 | [C. The doctor's note](#c-the-doctors-note) | SOAP notes with autosave, diagnoses | `PATCH /encounters/:id`, `POST`/`PATCH`/`DELETE …/diagnoses` |
 | [D. Sign, amend, void](#d-sign-amend-void) | The sign button; corrections; "started by mistake" | `POST …/sign`, `…/amendments`, `…/void` |
 | [E. Reading records](#e-reading-records) | The consultation page; a patient's history; "my unsigned drafts" | `GET /encounters/:id`, `GET /patients/:patientId/encounters`, `GET /encounters?practitionerMembershipId=&status=draft` |
+| [F. The prescription](#f-the-prescription) | The prescription editor inside the doctor's note | `PUT`/`DELETE /encounters/:id/prescription` |
 
 Build them in that order.
 
@@ -26,7 +27,7 @@ Build them in that order.
   |---|---|---|
   | `encounters.read` | doctor, nurse | the record, a patient's history, the consultation lists |
   | `encounters.intake` | doctor, nurse | start a consultation, chief complaint, vital signs |
-  | `encounters.document` | doctor | the four SOAP notes, diagnoses, handing over to another doctor |
+  | `encounters.document` | doctor | the four SOAP notes, diagnoses, the prescription, handing over to another doctor |
   | `encounters.sign` | doctor | sign, amend, void |
 
   Owners, clinic admins and receptionists hold none of them: do not show them a "Consultation" tab at all. A doctor who also owns the clinic has both roles and sees everything.
@@ -108,6 +109,7 @@ From the appointment page or the day view, for an appointment that is `checked_i
 | `200` | The record, now `finalized`; switch the screen to read-only |
 | `403 NOT_ENCOUNTER_PRACTITIONER` | Another doctor's consultation ("Only Dr. X can sign this") |
 | `422 ENCOUNTER_INCOMPLETE` | Ask for an assessment or a diagnosis |
+| `422 PRESCRIBER_DETAILS_MISSING` | There is a prescription and the doctor's practitioner profile has no PRC licence number (`details[].field` is `prcLicenseNumber`). A clinic admin fills it in on the doctor's profile; then sign again. Nothing was signed |
 | `409 VERSION_CONFLICT` | It changed since the doctor last saw it (for example a diagnosis was added): reload and let them review what they sign |
 | `409 CONFLICT` | Already signed or voided |
 
@@ -125,6 +127,16 @@ A draft started by mistake (wrong patient): `POST /encounters/:id/void` with `{ 
 - **A patient's history:** `GET /patients/:patientId/encounters?page=&pageSize=` (logged): newest first, each row with its date, branch, practitioner, status, chief complaint, every diagnosis (primary first) and the number of amendments. Drafts are listed (show them as "In progress"); voided ones only with `includeVoided=true`. It works for an archived patient.
 - **"My unsigned consultations":** `GET /encounters?practitionerMembershipId=<your membershipId from GET /me>&status=draft`. **The consultation of an appointment:** `GET /encounters?appointmentId=`. These rows carry no clinical text (patient, practitioner, status, start time) and are not logged. At least one filter is required (`400` otherwise).
 
+## F. The prescription
+
+One prescription per consultation, written by the doctor (`encounters.document`) while the consultation is a draft. It is part of the record: `GET /encounters/:id` returns it as `prescription` (`null` when there is none), and every encounter write answers with it.
+
+- **Save:** `PUT /encounters/:id/prescription` with `{ items: [...], notes? }`. It replaces the whole list and the notes each time; send the list in the order to print. Each item: `genericName` (required, at most 200 characters; the Generics Act asks for it), `brandName`, `strength` (e.g. `500 mg`), `dosageForm` (e.g. `capsule`), `quantity` (e.g. `#21`), `instructions` (the "sig", required, at most 500), `duration` (e.g. `7 days`). 1 to 30 items; `notes` at most 1 000 characters (printed below the items, e.g. a follow-up date). Item fields are trimmed and blank optional ones become `null`; `notes` is kept as typed. The answer is the whole consultation with its new `version`. No `version` is sent: like a diagnosis, saving moves the consultation's version on, so take the new one from the answer before the next autosave or the sign.
+- **Remove:** `DELETE /encounters/:id/prescription` (a consultation without one is `404`). To have no prescription, remove it; an empty list is `400`.
+- **Errors:** `400 VALIDATION_FAILED` with fields such as `items[1].instructions`; `409 RECORD_FINALIZED` once the consultation is signed or voided.
+- **Signing issues it.** When the consultation is signed, the prescription gets its number (`prescriptionNumber`, `RX-000123`, per clinic) and `issuedAt` (the signing time), and the API keeps a copy of the doctor's name, specialization, PRC and PTR numbers, the clinic and branch with its address, and the patient's name, age, sex and address **as they are at that moment**. Later changes to any of them never change an issued prescription. Signing needs the doctor's PRC licence number on their practitioner profile when there is a prescription (`422 PRESCRIBER_DETAILS_MISSING`, [part D](#sign)).
+- Before the print layout arrives (5.5b), show the items as a list; do not offer printing yet.
+
 ---
 
 ## Changes to existing screens
@@ -139,15 +151,17 @@ A draft started by mistake (wrong patient): `POST /encounters/:id/void` with `{ 
 | `RECORD_FINALIZED` | 409 | A change to a signed or voided consultation, its vital signs or diagnoses |
 | `NOT_ENCOUNTER_PRACTITIONER` | 403 | Signing another doctor's consultation |
 | `ENCOUNTER_INCOMPLETE` | 422 | Signing without an assessment or a diagnosis |
+| `PRESCRIBER_DETAILS_MISSING` | 422 | Signing a consultation with a prescription while the doctor's profile has no PRC licence number (5.5a) |
 
 Their messages are in [error-codes.md](error-codes.md).
 
 ## Seeded data
 
-`npm run db:seed:dev` adds, at Sunrise Clinic's Main branch, for today (in the branch's zone): the nurse's **draft** for today's walk-in, Lourdes Navarro (chief complaint and one set of vital signs), and a **signed** consultation for today's checked-in appointment (the child Angela Reyes: SOAP notes, two diagnoses with one primary and coded `J06.9`, one amendment), which completes that appointment. Running the seed again the same day adds nothing; on a later day it adds that day's set. All texts are invented.
+`npm run db:seed:dev` adds, at Sunrise Clinic's Main branch, for today (in the branch's zone): the nurse's **draft** for today's walk-in, Lourdes Navarro (chief complaint and one set of vital signs), and a **signed** consultation for today's checked-in appointment (the child Angela Reyes: SOAP notes, two diagnoses with one primary and coded `J06.9`, a two-item prescription issued as `RX-000001`, one amendment), which completes that appointment. The doctor has also started a one-item prescription on the nurse's draft. Running the seed again the same day adds nothing; on a later day it adds that day's set. All texts are invented.
 
 ## Not available yet
 
-- **Prescriptions** and the prescriber details for printing, and the **ICD-10 code search**: backend sub-phase 5.5. Diagnoses work without them (free text and an optional code).
-- Attachments (scans, lab results), dangerous-drug prescriptions: not planned in Phase 5.
+- **Printing a prescription** (the doctor's header and footer template, the branch phone, the print layout): backend sub-phase 5.5b. **The doctor's stored signature** placed on signed prescriptions: 5.5c ([plans/04-prescriptions.md](../plans/04-prescriptions.md) §3a).
+- The **ICD-10 code search**: backend sub-phase 5.5. Diagnoses work without it (free text and an optional code).
+- Attachments (scans, lab results): not planned in Phase 5. Dangerous-drug (S2) prescriptions and the special yellow form: `TODO-LATER L-36`.
 - A reminder for consultations left unsigned past their day (`TODO-LATER L-33`), backdated consultations for paper records (`TODO-LATER L-34`).

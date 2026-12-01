@@ -36,6 +36,10 @@ Rules:
 | L-32 | Undo an appointment transition (un-check-in, reinstate a cancelled or no-show appointment) | Reception reports mistakes that booking again does not solve | plans/04-appointments A6, A12 |
 | L-33 | A reminder or list of consultations left unsigned past their day (beyond `GET /encounters?status=draft`) | Doctors leave drafts unsigned and clinics ask for a nudge | plans/04-encounters E14 |
 | L-34 | Backdated consultations, for entering paper records | A clinic migrating from paper asks for it (5.4a's summary entries may be enough) | plans/04-encounters E14 |
+| L-36 | Dangerous-drug (S2) prescriptions and the DOH special (yellow) prescription form | Clinicians confirm the legal requirements and a clinic needs it | plans/04-prescriptions P15, plans/04 §3.2 |
+| L-37 | Server-side prescription PDF, and sending a prescription to the patient by email or SMS (today the frontend prints the print document) | Clinics or patients ask for electronic prescriptions; needs a PDF library | plans/04-prescriptions P9, P15 |
+| L-38 | Clinic logo on the prescription header (a tenant-level image; reuse the signature storage) | A clinic asks for branded prescriptions | plans/04-prescriptions P15 |
+| L-39 | Drug catalogue / formulary with autocomplete for prescription items | Doctors ask for faster entry or fewer misspelled generic names | plans/04-prescriptions P15 |
 
 ## Security and data
 
@@ -47,6 +51,7 @@ Rules:
 | L-16 | Equal work for `forgot password` on known and unknown emails (timing difference is small but real) | Hardening pass (Phase 7) | plans/02 §19 Known limits |
 | L-17 | Make `npm audit` blocking in CI (informational today) | The current advisory baseline is understood | plan.md §8 item 18 |
 | L-29 | `branch.created` audits every field of the DTO, sent or not (`Object.keys(dto)` also lists declared fields that are `undefined`: a branch created with only a name records six fields). Patients list only what was sent (plans/04 §19, 5.1); give branches the same fix with a regression test | Next time the branches module is touched, or the audit review before go-live | plans/04 §19 |
+| L-40 | PKI digital signature on electronic prescriptions (today an image of the handwritten signature) | Regulation or pharmacies require it for electronic prescriptions (plans/04-prescriptions §16 item 5) | plans/04-prescriptions §8.3, P15 |
 | L-28 | Encrypt remembered idempotent responses at rest (`@nestjs/idempotency` supports `encryption.keys`; they can hold patient data for up to 24 hours) | Production hardening (Phase 7), together with key management for the JWT secrets | ADR-0016, docs/security-privacy.md |
 
 ## Infrastructure and dependencies

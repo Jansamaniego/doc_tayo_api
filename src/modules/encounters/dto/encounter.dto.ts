@@ -26,6 +26,7 @@ import {
 import { BlankToNull, Trim } from '../../../common/validation/trim.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { computeBodyMassIndex } from '../vital-signs/vital-sign-ranges.js';
+import { PrescriptionResponse } from './prescription.dto.js';
 
 const STATUSES = ['draft', 'finalized', 'voided'] as const;
 type Status = (typeof STATUSES)[number];
@@ -324,7 +325,7 @@ export class AmendmentResponse {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
 }
 
-@ApiExtraModels(EncounterMemberResponse)
+@ApiExtraModels(EncounterMemberResponse, PrescriptionResponse)
 export class EncounterResponse {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ enum: STATUSES }) status!: Status;
@@ -352,6 +353,13 @@ export class EncounterResponse {
   diagnoses!: DiagnosisResponse[];
   @ApiProperty({ type: [AmendmentResponse], description: 'Oldest first.' })
   amendments!: AmendmentResponse[];
+  @ApiProperty({
+    nullable: true,
+    allOf: [{ $ref: getSchemaPath(PrescriptionResponse) }],
+    description:
+      'The prescription written in this consultation, or `null`. Numbered and issued when the consultation is signed.',
+  })
+  prescription!: PrescriptionResponse | null;
   @ApiProperty({ format: 'date-time' }) startedAt!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   finalizedAt!: string | null;
@@ -366,7 +374,7 @@ export class EncounterResponse {
   @ApiProperty({ type: String, nullable: true }) voidReason!: string | null;
   @ApiProperty({
     description:
-      'Send it back with every save, sign and void. Adding or removing vital signs or diagnoses moves it on too.',
+      'Send it back with every save, sign and void. Adding or removing vital signs, diagnoses or the prescription moves it on too.',
   })
   version!: number;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
@@ -477,6 +485,7 @@ export const ENCOUNTER_RELATIONS = {
     include: { authorMember: MEMBER_NAME },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   },
+  prescription: { include: { items: { orderBy: { position: 'asc' } } } },
 } satisfies Prisma.EncounterInclude;
 
 export type EncounterWithRelations = Prisma.EncounterGetPayload<{
@@ -581,6 +590,22 @@ export function toEncounterResponse(
       author: toMemberResponse(amendment.authorMember),
       createdAt: amendment.createdAt.toISOString(),
     })),
+    prescription: encounter.prescription && {
+      id: encounter.prescription.id,
+      items: encounter.prescription.items.map((item) => ({
+        position: item.position,
+        genericName: item.genericName,
+        brandName: item.brandName,
+        strength: item.strength,
+        dosageForm: item.dosageForm,
+        quantity: item.quantity,
+        instructions: item.instructions,
+        duration: item.duration,
+      })),
+      notes: encounter.prescription.notes,
+      prescriptionNumber: encounter.prescription.prescriptionNumber,
+      issuedAt: encounter.prescription.issuedAt?.toISOString() ?? null,
+    },
     startedAt: encounter.startedAt.toISOString(),
     finalizedAt: encounter.finalizedAt?.toISOString() ?? null,
     finalizedBy: encounter.finalizedByMember

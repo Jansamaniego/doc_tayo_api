@@ -12,6 +12,7 @@ import {
   lockDraftEncounter,
   rethrowEncounterWriteError,
 } from '../drafting/encounter-draft-guard.js';
+import { PrescriptionIssuingService } from '../prescriptions/prescription-issuing.service.js';
 import { assertSignAllowed } from './encounter.policy.js';
 
 /** Signing a consultation (plans/04-encounters §7.3, §8). Irreversible. Tenant-scoped client only. */
@@ -23,12 +24,14 @@ export class EncounterSigningService {
     private readonly audit: AuditService,
     private readonly clock: Clock,
     private readonly appointmentCompletion: AppointmentCompletionService,
+    private readonly prescriptionIssuing: PrescriptionIssuingService,
   ) {}
 
   /**
    * In this order, in one transaction: take the draft's row lock (so no
-   * diagnosis can slip in), check who signs and that the note is complete,
-   * complete the linked appointment, then leave `draft`. The database refuses
+   * diagnosis or prescription change can slip in), check who signs and that
+   * the note is complete, issue the prescription (if any), complete the linked
+   * appointment, then leave `draft`. The database refuses
    * every later change to the record.
    */
   async signEncounter({
@@ -66,7 +69,11 @@ export class EncounterSigningService {
           diagnosisCount: encounter._count.diagnoses,
           signerMembershipId,
         });
-        // 5.5: the prescriber snapshot is written here, while the record is still a draft.
+        // While the record is still a draft: the trigger refuses the snapshot afterwards.
+        await this.prescriptionIssuing.issuePrescription(tx, {
+          encounterId,
+          issuedAt: now,
+        });
         if (encounter.appointmentId) {
           await this.appointmentCompletion.completeAppointment(tx, {
             appointmentId: encounter.appointmentId,

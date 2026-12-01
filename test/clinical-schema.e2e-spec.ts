@@ -1142,5 +1142,226 @@ describe('clinical schema foundations (real PostgreSQL)', () => {
         app.$executeRawUnsafe(`DELETE FROM encounters`),
       ).rejects.toThrow(/permission denied|42501/i);
     });
+
+    describe('prescriptions (sub-phase 5.5a, plans/04-prescriptions.md §4)', () => {
+      const insertPrescription = async (
+        client: PrismaClient,
+        parts: Parts,
+        encounterId: string,
+        columns: Record<string, string | number | null> = {},
+      ): Promise<string> => {
+        const names = Object.keys(columns);
+        const inserted = await client.$queryRawUnsafe<{ id: string }[]>(
+          `INSERT INTO prescriptions (id, tenant_id, encounter_id, created_by_membership_id, updated_by_membership_id, updated_at${names.map((name) => `, ${name}`).join('')})
+           VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $3::uuid, now()${names.map((name, index) => `, $${index + 4}${name.endsWith('_at') ? '::timestamptz' : ''}`).join('')})
+           RETURNING id`,
+          parts.tenantId,
+          encounterId,
+          parts.membershipId,
+          ...Object.values(columns),
+        );
+        return inserted[0]!.id;
+      };
+      const insertItem = (
+        client: PrismaClient,
+        parts: Parts,
+        prescriptionId: string,
+        {
+          position = 1,
+          genericName = 'Paracetamol',
+          instructions = 'One tablet as needed',
+        }: {
+          position?: number;
+          genericName?: string;
+          instructions?: string;
+        } = {},
+      ) =>
+        client.$executeRawUnsafe(
+          `INSERT INTO prescription_items (id, tenant_id, prescription_id, position, generic_name, instructions, updated_at)
+           VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4, $5, now())`,
+          parts.tenantId,
+          prescriptionId,
+          position,
+          genericName,
+          instructions,
+        );
+      const ISSUED = {
+        prescription_number: 'RX-000001',
+        issued_at: NOON,
+        prescriber_name: 'Dr. A',
+        prescriber_prc_license_number: '0123456',
+        clinic_name: 'Clinic',
+        branch_name: 'Main',
+        patient_full_name: 'A B',
+      };
+
+      it('composite foreign keys refuse another clinic’s encounter and prescription', async () => {
+        const a = await clinicWithEncounterParts('rx-a');
+        const b = await clinicWithEncounterParts('rx-b');
+        const foreignEncounterId = await insertEncounter(owner, b);
+        await expect(
+          insertPrescription(owner, a, foreignEncounterId),
+        ).rejects.toThrow(/foreign key|23503/i);
+        const foreignPrescriptionId = await insertPrescription(
+          owner,
+          b,
+          foreignEncounterId,
+        );
+        await expect(
+          insertItem(owner, a, foreignPrescriptionId),
+        ).rejects.toThrow(/foreign key|23503/i);
+      });
+
+      it('checks refuse impossible prescriptions and items', async () => {
+        const parts = await clinicWithEncounterParts('rx');
+        for (const bad of [
+          { notes: '  ' },
+          { notes: 'x'.repeat(1_001) },
+          { prescription_number: 'RX-000001' },
+        ] as Record<string, string | null>[]) {
+          const encounterId = await insertEncounter(owner, {
+            ...parts,
+            withAppointment: false,
+          });
+          await expect(
+            insertPrescription(owner, parts, encounterId, bad),
+            JSON.stringify(bad).slice(0, 80),
+          ).rejects.toThrow(/check|23514/i);
+        }
+        for (const bad of [
+          { ...ISSUED, prescriber_prc_license_number: null },
+          { ...ISSUED, issued_at: null },
+          { ...ISSUED, patient_full_name: null },
+        ]) {
+          const encounterId = await insertEncounter(owner, {
+            ...parts,
+            withAppointment: false,
+          });
+          await expect(
+            insertPrescription(owner, parts, encounterId, bad),
+            JSON.stringify(bad).slice(0, 80),
+          ).rejects.toThrow(/check|23514/i);
+        }
+        const encounterId = await insertEncounter(owner, parts);
+        const prescriptionId = await insertPrescription(
+          owner,
+          parts,
+          encounterId,
+          ISSUED,
+        );
+        for (const bad of [
+          { position: 0 },
+          { position: 31 },
+          { genericName: ' ' },
+          { instructions: '' },
+        ]) {
+          await expect(
+            insertItem(owner, parts, prescriptionId, bad),
+            JSON.stringify(bad),
+          ).rejects.toThrow(/check|23514/i);
+        }
+        await insertItem(owner, parts, prescriptionId, { position: 30 });
+      });
+
+      it('one prescription per encounter, one item per position, one number per clinic', async () => {
+        const parts = await clinicWithEncounterParts('rx');
+        const first = await insertEncounter(app, parts);
+        const prescriptionId = await insertPrescription(
+          app,
+          parts,
+          first,
+          ISSUED,
+        );
+        await expect(insertPrescription(app, parts, first)).rejects.toThrow(
+          /unique|23505/i,
+        );
+        await insertItem(app, parts, prescriptionId);
+        await expect(insertItem(app, parts, prescriptionId)).rejects.toThrow(
+          /unique|23505/i,
+        );
+        const second = await insertEncounter(app, {
+          ...parts,
+          withAppointment: false,
+        });
+        await expect(
+          insertPrescription(app, parts, second, ISSUED),
+        ).rejects.toThrow(/unique|23505/i);
+        const other = await clinicWithEncounterParts('rx-other');
+        await insertPrescription(
+          app,
+          other,
+          await insertEncounter(app, other),
+          ISSUED,
+        );
+      });
+
+      it('the runtime role edits and removes a draft’s prescription', async () => {
+        const parts = await clinicWithEncounterParts('rx');
+        const encounterId = await insertEncounter(app, parts);
+        const prescriptionId = await insertPrescription(
+          app,
+          parts,
+          encounterId,
+        );
+        await insertItem(app, parts, prescriptionId);
+        await app.$executeRawUnsafe(`UPDATE prescriptions SET notes = 'x'`);
+        await app.$executeRawUnsafe(
+          `UPDATE prescription_items SET instructions = 'y'`,
+        );
+        await app.$executeRawUnsafe(`DELETE FROM prescription_items`);
+        await app.$executeRawUnsafe(`DELETE FROM prescriptions`);
+      });
+
+      it.each(['finalized', 'voided'])(
+        'the database refuses any change to the prescription of a %s encounter, even as raw SQL',
+        async (status) => {
+          const parts = await clinicWithEncounterParts('rx');
+          const encounterId = await insertEncounter(owner, parts);
+          const prescriptionId = await insertPrescription(
+            owner,
+            parts,
+            encounterId,
+          );
+          await insertItem(owner, parts, prescriptionId);
+          await app.$executeRawUnsafe(
+            status === 'finalized'
+              ? `UPDATE encounters SET status = 'finalized', finalized_at = now(), finalized_by_membership_id = practitioner_membership_id WHERE id = $1::uuid`
+              : `UPDATE encounters SET status = 'voided', voided_at = now(), void_reason = 'x' WHERE id = $1::uuid`,
+            encounterId,
+          );
+          for (const statement of [
+            `UPDATE prescriptions SET notes = 'changed'`,
+            `DELETE FROM prescriptions`,
+            `UPDATE prescription_items SET instructions = 'changed'`,
+            `DELETE FROM prescription_items`,
+          ]) {
+            await expect(
+              app.$executeRawUnsafe(statement),
+              statement,
+            ).rejects.toThrow(FINALIZED_REFUSAL);
+          }
+          await expect(
+            insertItem(app, parts, prescriptionId, { position: 2 }),
+          ).rejects.toThrow(FINALIZED_REFUSAL);
+          const otherEncounterId = await insertEncounter(owner, {
+            ...parts,
+            withAppointment: false,
+          });
+          await app.$executeRawUnsafe(
+            `UPDATE encounters SET status = 'voided', voided_at = now(), void_reason = 'x' WHERE id = $1::uuid`,
+            otherEncounterId,
+          );
+          await expect(
+            insertPrescription(app, parts, otherEncounterId),
+          ).rejects.toThrow(FINALIZED_REFUSAL);
+          const stored = await owner.prescription.findFirstOrThrow({
+            where: { encounterId },
+            include: { items: true },
+          });
+          expect(stored.notes).toBeNull();
+          expect(stored.items).toHaveLength(1);
+        },
+      );
+    });
   });
 });

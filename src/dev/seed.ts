@@ -15,6 +15,7 @@ import { AppointmentBookingService } from '../modules/appointments/booking/appoi
 import { SLOT_HOLDING_APPOINTMENT_FILTER } from '../modules/appointments/lifecycle/appointment.policy.js';
 import { AppointmentTransitionsService } from '../modules/appointments/lifecycle/appointment-transitions.service.js';
 import { EncounterDiagnosesService } from '../modules/encounters/diagnoses/encounter-diagnoses.service.js';
+import { EncounterPrescriptionService } from '../modules/encounters/prescriptions/encounter-prescription.service.js';
 import { EncounterDraftingService } from '../modules/encounters/drafting/encounter-drafting.service.js';
 import { EncounterAmendmentsService } from '../modules/encounters/lifecycle/encounter-amendments.service.js';
 import { EncounterSigningService } from '../modules/encounters/lifecycle/encounter-signing.service.js';
@@ -898,9 +899,55 @@ async function ensureSampleEncounters(
       encounterId: noted.id,
       dto: { description: 'Allergic rhinitis, to be ruled out' },
     });
-    await app.get(EncounterSigningService).signEncounter({
+    const prescriptions = app.get(EncounterPrescriptionService);
+    const prescribed = await prescriptions.savePrescription({
       encounterId: diagnosed.id,
-      dto: { version: diagnosed.version },
+      dto: {
+        items: [
+          {
+            genericName: 'Paracetamol',
+            brandName: 'Tempra',
+            strength: '250 mg/5 mL',
+            dosageForm: 'syrup',
+            quantity: '1 bottle (60 mL)',
+            instructions: '7.5 mL every 4 hours as needed for fever',
+            duration: '3 days',
+          },
+          {
+            genericName: 'Cetirizine',
+            strength: '5 mg/5 mL',
+            dosageForm: 'syrup',
+            quantity: '1 bottle (60 mL)',
+            instructions: '2.5 mL once a day at bedtime',
+            duration: '7 days',
+          },
+        ],
+        notes: 'Return if the fever lasts more than 3 days.',
+      },
+    });
+    await app.get(EncounterSigningService).signEncounter({
+      encounterId: prescribed.id,
+      dto: { version: prescribed.version },
+    });
+    // The nurse's walk-in draft gets a prescription the doctor has started.
+    const walkInDraft = await prisma.encounter.findFirstOrThrow({
+      where: { tenantId, appointmentId: walkIn.id },
+      select: { id: true },
+    });
+    await prescriptions.savePrescription({
+      encounterId: walkInDraft.id,
+      dto: {
+        items: [
+          {
+            genericName: 'Amoxicillin',
+            strength: '500 mg',
+            dosageForm: 'capsule',
+            quantity: '#21',
+            instructions: 'One capsule three times a day',
+            duration: '7 days',
+          },
+        ],
+      },
     });
     await app.get(EncounterAmendmentsService).amendEncounter({
       encounterId: diagnosed.id,

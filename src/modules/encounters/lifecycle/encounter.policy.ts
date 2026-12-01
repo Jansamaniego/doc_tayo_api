@@ -1,4 +1,5 @@
 import { DomainError } from '../../../common/errors/domain-error.js';
+import { FIELD_ERROR_CODES } from '../../../common/errors/error-codes.js';
 import type {
   AppointmentStatus,
   EncounterStatus,
@@ -40,6 +41,28 @@ export function assertSignAllowed({
   const hasAssessment = (encounter.assessment ?? '').trim() !== '';
   if (!hasAssessment && diagnosisCount === 0) {
     throw new DomainError('ENCOUNTER_INCOMPLETE');
+  }
+}
+
+/**
+ * A consultation with a prescription is signed only when the doctor's profile
+ * holds what a prescription must show (plans/04-prescriptions §7.3): the PRC
+ * licence number. The PTR number is printed when present (§16 item 2).
+ */
+export function assertPrescriberDetailsComplete(profile: {
+  prcLicenseNumber: string | null;
+  ptrNumber: string | null;
+}): void {
+  if ((profile.prcLicenseNumber ?? '').trim() === '') {
+    throw new DomainError('PRESCRIBER_DETAILS_MISSING', {
+      details: [
+        {
+          field: 'prcLicenseNumber',
+          code: 'REQUIRED',
+          message: FIELD_ERROR_CODES.REQUIRED,
+        },
+      ],
+    });
   }
 }
 

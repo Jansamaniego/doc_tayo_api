@@ -166,6 +166,11 @@ export const ERROR_CODES = {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     message: 'Add an assessment or a diagnosis before signing.',
   },
+  PRESCRIBER_DETAILS_MISSING: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message:
+      "The doctor's profile lacks details a prescription must show. Complete the profile before signing.",
+  },
   // --- Reserved: cataloged now so the contract is stable; no producer yet ---
   CONFLICT: {
     status: HttpStatus.CONFLICT,

@@ -546,6 +546,7 @@ describe('development seed (real PostgreSQL)', () => {
           vitalSigns: true,
           diagnoses: true,
           amendments: true,
+          prescription: { include: { items: true } },
           createdByMember: { include: { user: true } },
         },
       });
@@ -565,6 +566,14 @@ describe('development seed (real PostgreSQL)', () => {
       expect(signed.diagnoses.filter((row) => row.isPrimary)).toHaveLength(1);
       expect(signed.diagnoses.some((row) => row.icd10Code !== null)).toBe(true);
       expect(signed.amendments).toHaveLength(1);
+      expect(signed.prescription).toMatchObject({
+        prescriptionNumber: 'RX-000001',
+        prescriberPrcLicenseNumber: '0000001',
+        prescriberPtrNumber: 'PTR-DEV-1',
+      });
+      expect(signed.prescription?.items).toHaveLength(2);
+      expect(draft.prescription?.prescriptionNumber).toBeNull();
+      expect(draft.prescription?.items).toHaveLength(1);
       expect(
         await owner.encounter.count({ where: { tenantId: { not: tenantId } } }),
       ).toBe(0);
@@ -577,6 +586,8 @@ describe('development seed (real PostgreSQL)', () => {
         await owner.vitalSigns.count(),
         await owner.diagnosis.count(),
         await owner.encounterAmendment.count(),
+        await owner.prescription.count(),
+        await owner.prescriptionItem.count(),
       ];
       const first = await counts();
       await seedDev(app);
@@ -597,6 +608,9 @@ describe('development seed (real PostgreSQL)', () => {
         .set(auth)
         .expect(200);
       expect(read.body.data.amendments).toHaveLength(1);
+      expect(read.body.data.prescription).toMatchObject({
+        prescriptionNumber: 'RX-000001',
+      });
     });
   });
 });

@@ -53,6 +53,7 @@ model Encounter {
   vitalSigns         VitalSigns[]
   diagnoses          Diagnosis[]
   amendments         EncounterAmendment[]
+  prescription       Prescription?
 
   @@unique([tenantId, id])
   @@index([tenantId, patientId, startedAt(sort: Desc)])

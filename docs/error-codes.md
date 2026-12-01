@@ -79,6 +79,12 @@ Every non-2xx response uses one shape:
 | `NOT_ENCOUNTER_PRACTITIONER` | 403 | Only the doctor of this consultation can sign it. |
 | `ENCOUNTER_INCOMPLETE` | 422 | Add an assessment or a diagnosis before signing. |
 
+**Phase 5.5a codes (prescriptions).** `PRESCRIBER_DETAILS_MISSING`: signing a consultation that has a prescription while the doctor's practitioner profile lacks a detail a prescription must show; today the PRC licence number. `details` names each missing profile field (`prcLicenseNumber`, code `REQUIRED`); a clinic admin completes the profile (`PATCH /practitioners/:profileId`) and the doctor signs again. A change to the prescription of a signed or voided consultation is `RECORD_FINALIZED`, as for the rest of the record.
+
+| Code | HTTP | Default message |
+|---|---|---|
+| `PRESCRIBER_DETAILS_MISSING` | 422 | The doctor's profile lacks details a prescription must show. Complete the profile before signing. |
+
 ## Reserved codes
 
 Cataloged so the contract is stable. `CONFLICT` is produced by `TenantLifecycleService` (invalid tenant status transition), by invitations (inviting someone who is already a member; resending an accepted or revoked invitation) by appointments (a transition or reschedule the current status does not allow) and by consultations (sign, void or amend from the wrong status; a second consultation for one appointment; a full list of vital signs or diagnoses). `METHOD_NOT_ALLOWED` is only mapped from framework 405 exceptions (`to-api-error.ts`). `RATE_LIMITED` comes from the throttler (mapped from its 429) and from account lockout (a `DomainError`); both send a `Retry-After` header. `UNAUTHENTICATED` and `FORBIDDEN` are active since Phase 2.

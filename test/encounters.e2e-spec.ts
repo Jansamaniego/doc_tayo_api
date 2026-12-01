@@ -30,6 +30,7 @@ const ENCOUNTER_KEYS = [
   'patient',
   'plan',
   'practitioner',
+  'prescription',
   'startedAt',
   'status',
   'subjective',

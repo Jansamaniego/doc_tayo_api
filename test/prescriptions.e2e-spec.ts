@@ -1,0 +1,721 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { ThrottlerStorage } from '@nestjs/throttler';
+import request from 'supertest';
+import type { PrismaClient } from '../src/generated/prisma/client.js';
+import { captureOutput } from './setup/capture-output.js';
+import { createTestApp } from './setup/create-test-app.js';
+import { createOwnerClient, resetTenancyData } from './support/db.js';
+import type { ResettableThrottlerStorage } from './support/resettable-throttler-storage.js';
+import { bearer } from './support/test-authenticator.js';
+import { TestClock } from './support/test-clock.js';
+import { type SeededClinic, seedClinic } from './support/tenancy-fixtures.js';
+
+const API = '/api/v1';
+const MISSING = '00000000-0000-4000-8000-000000000000';
+/** Monday 7 December 2026, 09:00 in Manila. */
+const NOW = '2026-12-07T01:00:00.000Z';
+
+interface Clinic extends SeededClinic {
+  patientId: string;
+}
+
+interface PrescriptionBody {
+  id: string;
+  notes: string | null;
+  prescriptionNumber: string | null;
+  issuedAt: string | null;
+  items: Record<string, unknown>[];
+}
+
+interface EncounterBody {
+  id: string;
+  version: number;
+  status: string;
+  finalizedAt: string | null;
+  prescription: PrescriptionBody | null;
+}
+
+const AMOXICILLIN = {
+  genericName: 'Amoxicillin',
+  brandName: 'Amoxil',
+  strength: '500 mg',
+  dosageForm: 'capsule',
+  quantity: '#21',
+  instructions: 'One capsule three times a day',
+  duration: '7 days',
+};
+const PARACETAMOL = {
+  genericName: 'Paracetamol',
+  instructions: 'One tablet every 4 hours as needed for fever',
+};
+
+/** Prescriptions in a consultation, sub-phase 5.5a (plans/04-prescriptions.md §3a, §12), real PostgreSQL. */
+describe('prescriptions (real PostgreSQL)', () => {
+  let app: NestExpressApplication;
+  let owner: PrismaClient;
+  const clock = new TestClock(new Date(NOW));
+  let a: Clinic;
+  let b: Clinic;
+
+  beforeAll(async () => {
+    owner = createOwnerClient();
+    app = await createTestApp({
+      clock,
+      env: { LOG_LEVEL: 'log', LOG_FORMAT: 'json' },
+    });
+  });
+  afterAll(async () => {
+    await app.close();
+    await owner.$disconnect();
+  });
+
+  async function seedPrescriptionClinic(
+    slug: string,
+    members: Parameters<typeof seedClinic>[2],
+    practitioners: {
+      email: string;
+      prcLicenseNumber: string | null;
+      ptrNumber?: string | null;
+    }[],
+  ): Promise<Clinic> {
+    const clinic = await seedClinic(owner, slug, members);
+    await owner.tenant.update({
+      where: { id: clinic.tenantId },
+      data: {
+        name: `${slug} Clinic`,
+        contactPhone: '+639171234567',
+        contactEmail: `${slug}@clinic.test`,
+      },
+    });
+    await owner.branch.update({
+      where: { id: clinic.branchId },
+      data: {
+        addressLine: '12 Rizal St.',
+        city: 'Quezon City',
+        province: 'Metro Manila',
+      },
+    });
+    for (const { email, prcLicenseNumber, ptrNumber = null } of practitioners) {
+      await owner.practitionerProfile.create({
+        data: {
+          tenantId: clinic.tenantId,
+          membershipId: clinic.members[email]!.membershipId,
+          displayName: `Dr. ${email}`,
+          specialization: 'Family Medicine',
+          prcLicenseNumber,
+          ptrNumber,
+        },
+      });
+    }
+    const { membershipId } = Object.values(clinic.members)[0]!;
+    const patientId = (
+      await owner.patient.create({
+        data: {
+          tenantId: clinic.tenantId,
+          patientNumber: 'P-000001',
+          firstName: 'Juana',
+          middleName: 'Santos',
+          lastName: 'PatientMarker',
+          sex: 'female',
+          birthDate: new Date('1990-05-17T00:00:00Z'),
+          addressLine: '5 Mabini St.',
+          city: 'Pasig',
+          createdByMembershipId: membershipId,
+          updatedByMembershipId: membershipId,
+        },
+      })
+    ).id;
+    return { ...clinic, patientId };
+  }
+
+  beforeEach(async () => {
+    (app.get(ThrottlerStorage) as ResettableThrottlerStorage).reset();
+    clock.setTime(NOW);
+    await resetTenancyData(owner);
+    a = await seedPrescriptionClinic(
+      'clinic-a',
+      [
+        { email: 'a-owner@example.com', roles: ['owner'] },
+        { email: 'a-admin@example.com', roles: ['clinic_admin'] },
+        { email: 'a-doctor@example.com', roles: ['doctor'] },
+        { email: 'a-doctor2@example.com', roles: ['doctor'] },
+        { email: 'a-unlicensed@example.com', roles: ['doctor'] },
+        { email: 'a-nurse@example.com', roles: ['nurse'] },
+        { email: 'a-recep@example.com', roles: ['receptionist'] },
+      ],
+      [
+        {
+          email: 'a-doctor@example.com',
+          prcLicenseNumber: '0123456',
+          ptrNumber: 'PTR-2026-77',
+        },
+        { email: 'a-doctor2@example.com', prcLicenseNumber: '0654321' },
+        { email: 'a-unlicensed@example.com', prcLicenseNumber: null },
+      ],
+    );
+    b = await seedPrescriptionClinic(
+      'clinic-b',
+      [
+        { email: 'b-owner@example.com', roles: ['owner'] },
+        { email: 'b-doctor@example.com', roles: ['doctor'] },
+      ],
+      [{ email: 'b-doctor@example.com', prcLicenseNumber: '0999999' }],
+    );
+  });
+
+  const http = () => request(app.getHttpServer());
+  const as = (clinic: SeededClinic, email: string) =>
+    bearer(clinic.members[email]!.userId, clinic.tenantId);
+  const asDoctor = () => as(a, 'a-doctor@example.com');
+  const asNurse = () => as(a, 'a-nurse@example.com');
+  const asDoctorB = () => as(b, 'b-doctor@example.com');
+  const member = (email: string, clinic: Clinic = a) =>
+    clinic.members[email]!.membershipId;
+
+  const send = (
+    method: 'get' | 'post' | 'put' | 'patch' | 'delete',
+    path: string,
+    body: object | undefined,
+    token: string,
+  ) => {
+    const pending = http()[method](`${API}${path}`).set('Authorization', token);
+    return body === undefined ? pending : pending.send(body);
+  };
+  /** A draft with an assessment, ready to sign, for `doctorEmail`. */
+  const draftFor = async ({
+    clinic = a,
+    doctorEmail = 'a-doctor@example.com',
+    token = asDoctor(),
+  }: { clinic?: Clinic; doctorEmail?: string; token?: string } = {}) => {
+    const started = (
+      await send(
+        'post',
+        '/encounters',
+        {
+          patientId: clinic.patientId,
+          branchId: clinic.branchId,
+          practitionerMembershipId: member(doctorEmail, clinic),
+        },
+        token,
+      ).expect(201)
+    ).body.data as EncounterBody;
+    return (
+      await send(
+        'patch',
+        `/encounters/${started.id}`,
+        { version: started.version, assessment: 'Bacterial pharyngitis' },
+        token,
+      ).expect(200)
+    ).body.data as EncounterBody;
+  };
+  const putPrescription = (id: string, body: object, token = asDoctor()) =>
+    send('put', `/encounters/${id}/prescription`, body, token);
+  const removePrescription = (id: string, token = asDoctor()) =>
+    send('delete', `/encounters/${id}/prescription`, undefined, token);
+  const sign = (id: string, version: number, token = asDoctor()) =>
+    send('post', `/encounters/${id}/sign`, { version }, token);
+  const getEncounter = (id: string, token = asDoctor()) =>
+    send('get', `/encounters/${id}`, undefined, token);
+  const prescribed = async (
+    encounterId: string,
+    body: object = { items: [AMOXICILLIN, PARACETAMOL] },
+    token = asDoctor(),
+  ) =>
+    (await putPrescription(encounterId, body, token).expect(200)).body
+      .data as EncounterBody;
+
+  const expectError = (
+    res: { status: number; body: { error?: { code: string } } },
+    status: number,
+    code: string,
+  ) => {
+    expect({ status: res.status, code: res.body.error?.code }).toEqual({
+      status,
+      code,
+    });
+  };
+  const fieldCodes = (body: {
+    error: { details?: { field: string; code: string }[] };
+  }) => {
+    const codes: Record<string, string[]> = {};
+    for (const detail of body.error.details ?? [])
+      (codes[detail.field] ??= []).push(detail.code);
+    return codes;
+  };
+  const storedPrescription = (encounterId: string) =>
+    owner.prescription.findFirst({
+      where: { encounterId },
+      include: { items: { orderBy: { position: 'asc' } } },
+    });
+  const auditRows = (action: string) =>
+    owner.auditLog.findMany({
+      where: { action },
+      orderBy: { occurredAt: 'asc' },
+    });
+
+  describe('writing a prescription', () => {
+    it('saves the items in order on a draft and answers with the whole consultation', async () => {
+      const draft = await draftFor();
+      expect(draft.prescription).toBeNull();
+      const saved = await prescribed(draft.id, {
+        items: [AMOXICILLIN, PARACETAMOL],
+        notes: 'Return after 7 days',
+      });
+      expect(saved.version).toBe(draft.version + 1);
+      expect(saved.prescription).toEqual({
+        id: expect.any(String),
+        notes: 'Return after 7 days',
+        prescriptionNumber: null,
+        issuedAt: null,
+        items: [
+          { position: 1, ...AMOXICILLIN },
+          {
+            position: 2,
+            ...PARACETAMOL,
+            brandName: null,
+            strength: null,
+            dosageForm: null,
+            quantity: null,
+            duration: null,
+          },
+        ],
+      });
+      expect((await getEncounter(draft.id).expect(200)).body.data).toEqual(
+        saved,
+      );
+    });
+
+    it('replaces the whole list and the notes on every save', async () => {
+      const draft = await draftFor();
+      const first = await prescribed(draft.id, {
+        items: [AMOXICILLIN, PARACETAMOL],
+        notes: 'Old note',
+      });
+      const second = await prescribed(draft.id, { items: [PARACETAMOL] });
+      expect(second.version).toBe(first.version + 1);
+      expect(second.prescription).toMatchObject({
+        id: first.prescription!.id,
+        notes: null,
+        items: [{ position: 1, genericName: 'Paracetamol' }],
+      });
+      expect((await storedPrescription(draft.id))?.items).toHaveLength(1);
+    });
+
+    it('trims short fields and stores blank optional ones as null', async () => {
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id, {
+        items: [
+          {
+            genericName: '  Cetirizine ',
+            brandName: '   ',
+            strength: ' 10 mg',
+            instructions: ' Once a day at bedtime ',
+          },
+        ],
+        notes: '   ',
+      });
+      expect(saved.prescription).toMatchObject({
+        notes: null,
+        items: [
+          {
+            genericName: 'Cetirizine',
+            brandName: null,
+            strength: '10 mg',
+            instructions: 'Once a day at bedtime',
+          },
+        ],
+      });
+    });
+
+    it('removes the prescription of a draft', async () => {
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id);
+      const removed = (await removePrescription(draft.id).expect(200)).body
+        .data as EncounterBody;
+      expect(removed.prescription).toBeNull();
+      expect(removed.version).toBe(saved.version + 1);
+      expect(await storedPrescription(draft.id)).toBeNull();
+      expect(await owner.prescriptionItem.count()).toBe(0);
+      expectError(await removePrescription(draft.id), 404, 'NOT_FOUND');
+    });
+
+    it('validates the list and every item, and stores nothing on a refusal', async () => {
+      const draft = await draftFor();
+      const cases: [object, Record<string, string[]>][] = [
+        [{ items: [] }, { items: ['OUT_OF_RANGE'] }],
+        [
+          { items: Array.from({ length: 31 }, () => PARACETAMOL) },
+          { items: ['OUT_OF_RANGE'] },
+        ],
+        [{}, { items: expect.arrayContaining(['INVALID_TYPE']) as never }],
+        [
+          { items: [{ instructions: 'Once a day' }] },
+          { 'items[0].genericName': expect.any(Array) as never },
+        ],
+        [
+          { items: [PARACETAMOL, { ...AMOXICILLIN, instructions: '   ' }] },
+          { 'items[1].instructions': ['REQUIRED'] },
+        ],
+        [
+          { items: [{ ...PARACETAMOL, genericName: 'x'.repeat(201) }] },
+          { 'items[0].genericName': ['TOO_LONG'] },
+        ],
+        [
+          { items: [{ ...PARACETAMOL, instructions: 'x'.repeat(501) }] },
+          { 'items[0].instructions': ['TOO_LONG'] },
+        ],
+        [
+          { items: [PARACETAMOL], notes: 'x'.repeat(1_001) },
+          { notes: ['TOO_LONG'] },
+        ],
+        [
+          { items: [{ ...PARACETAMOL, position: 4 }] },
+          { 'items[0].position': ['UNKNOWN_FIELD'] },
+        ],
+        [
+          { items: [PARACETAMOL], prescriptionNumber: 'RX-1' },
+          { prescriptionNumber: ['UNKNOWN_FIELD'] },
+        ],
+      ];
+      for (const [body, expected] of cases) {
+        const res = await putPrescription(draft.id, body).expect(400);
+        expect(fieldCodes(res.body), JSON.stringify(body).slice(0, 80)).toEqual(
+          expected,
+        );
+      }
+      expect(await owner.prescription.count()).toBe(0);
+    });
+
+    it('is for doctors only', async () => {
+      const draft = await draftFor();
+      for (const email of [
+        'a-nurse@example.com',
+        'a-recep@example.com',
+        'a-admin@example.com',
+        'a-owner@example.com',
+      ]) {
+        expectError(
+          await putPrescription(
+            draft.id,
+            { items: [PARACETAMOL] },
+            as(a, email),
+          ),
+          403,
+          'FORBIDDEN',
+        );
+        expectError(
+          await removePrescription(draft.id, as(a, email)),
+          403,
+          'FORBIDDEN',
+        );
+      }
+      expect(await owner.prescription.count()).toBe(0);
+    });
+
+    it('answers 404 for an unknown consultation', async () => {
+      expectError(
+        await putPrescription(MISSING, { items: [PARACETAMOL] }),
+        404,
+        'NOT_FOUND',
+      );
+      expectError(await removePrescription(MISSING), 404, 'NOT_FOUND');
+    });
+
+    it('the nurse reads the prescription with the consultation', async () => {
+      const draft = await draftFor();
+      await prescribed(draft.id);
+      const read = (await getEncounter(draft.id, asNurse()).expect(200)).body
+        .data as EncounterBody;
+      expect(read.prescription?.items).toHaveLength(2);
+    });
+  });
+
+  describe('issuing at signing', () => {
+    it('numbers the prescription and keeps a snapshot of who, where and for whom', async () => {
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id, {
+        items: [AMOXICILLIN],
+        notes: 'Return after 7 days',
+      });
+      const signed = (await sign(draft.id, saved.version).expect(200)).body
+        .data as EncounterBody;
+      expect(signed.status).toBe('finalized');
+      expect(signed.prescription).toMatchObject({
+        prescriptionNumber: 'RX-000001',
+        issuedAt: NOW,
+        notes: 'Return after 7 days',
+      });
+      expect(signed.finalizedAt).toBe(NOW);
+      expect(await storedPrescription(draft.id)).toMatchObject({
+        prescriptionNumber: 'RX-000001',
+        issuedAt: new Date(NOW),
+        prescriberName: 'Dr. a-doctor@example.com',
+        prescriberSpecialization: 'Family Medicine',
+        prescriberPrcLicenseNumber: '0123456',
+        prescriberPtrNumber: 'PTR-2026-77',
+        clinicName: 'clinic-a Clinic',
+        branchName: 'Main',
+        branchAddress: '12 Rizal St., Quezon City, Metro Manila',
+        clinicContactPhone: '+639171234567',
+        clinicContactEmail: 'clinic-a@clinic.test',
+        patientFullName: 'Juana Santos PatientMarker',
+        patientSex: 'female',
+        patientBirthDate: new Date('1990-05-17T00:00:00Z'),
+        patientAgeYears: 36,
+        patientAddress: '5 Mabini St., Pasig',
+      });
+      expect(await auditRows('encounter.prescription_issued')).toEqual([
+        expect.objectContaining({
+          entityType: 'encounter',
+          entityId: draft.id,
+          actorMembershipId: member('a-doctor@example.com'),
+          changedFields: ['prescriptionNumber'],
+        }),
+      ]);
+    });
+
+    it('numbers consecutively per clinic, independently in each clinic', async () => {
+      const issue = async (clinic: Clinic, doctorEmail: string) => {
+        const token = as(clinic, doctorEmail);
+        const draft = await draftFor({ clinic, doctorEmail, token });
+        const saved = await prescribed(
+          draft.id,
+          { items: [PARACETAMOL] },
+          token,
+        );
+        return (
+          (await sign(draft.id, saved.version, token).expect(200)).body
+            .data as EncounterBody
+        ).prescription!.prescriptionNumber;
+      };
+      expect(await issue(a, 'a-doctor@example.com')).toBe('RX-000001');
+      expect(await issue(b, 'b-doctor@example.com')).toBe('RX-000001');
+      expect(await issue(a, 'a-doctor2@example.com')).toBe('RX-000002');
+    });
+
+    it('a consultation without a prescription signs as before and takes no number', async () => {
+      const draft = await draftFor();
+      const signed = (await sign(draft.id, draft.version).expect(200)).body
+        .data as EncounterBody;
+      expect(signed.prescription).toBeNull();
+      expect(await auditRows('encounter.prescription_issued')).toHaveLength(0);
+    });
+
+    it('refuses to sign a prescription without the doctor’s PRC licence number, and takes no number', async () => {
+      const token = as(a, 'a-unlicensed@example.com');
+      const draft = await draftFor({
+        doctorEmail: 'a-unlicensed@example.com',
+        token,
+      });
+      const saved = await prescribed(draft.id, { items: [PARACETAMOL] }, token);
+      const refused = await sign(draft.id, saved.version, token);
+      expectError(refused, 422, 'PRESCRIBER_DETAILS_MISSING');
+      expect(fieldCodes(refused.body)).toEqual({
+        prcLicenseNumber: ['REQUIRED'],
+      });
+      expect(
+        (await getEncounter(draft.id, token).expect(200)).body.data,
+      ).toMatchObject({ status: 'draft', version: saved.version });
+      expect(await storedPrescription(draft.id)).toMatchObject({
+        prescriptionNumber: null,
+        issuedAt: null,
+        prescriberName: null,
+      });
+
+      // Without the prescription the same doctor signs; the number is still free.
+      await removePrescription(draft.id, token).expect(200);
+      const other = await draftFor();
+      const otherSaved = await prescribed(other.id);
+      expect(
+        (
+          (await sign(other.id, otherSaved.version).expect(200)).body
+            .data as EncounterBody
+        ).prescription!.prescriptionNumber,
+      ).toBe('RX-000001');
+    });
+
+    it('nothing about an issued prescription changes afterwards, whatever else changes', async () => {
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id);
+      const signed = (await sign(draft.id, saved.version).expect(200)).body
+        .data as EncounterBody;
+      const issuedRow = await storedPrescription(draft.id);
+
+      expectError(
+        await putPrescription(draft.id, { items: [PARACETAMOL] }),
+        409,
+        'RECORD_FINALIZED',
+      );
+      expectError(await removePrescription(draft.id), 409, 'RECORD_FINALIZED');
+
+      await owner.practitionerProfile.updateMany({
+        where: { membershipId: member('a-doctor@example.com') },
+        data: {
+          displayName: 'Renamed',
+          prcLicenseNumber: '7777777',
+          specialization: null,
+        },
+      });
+      await owner.branch.update({
+        where: { id: a.branchId },
+        data: { addressLine: 'Moved', name: 'Renamed branch' },
+      });
+      await owner.tenant.update({
+        where: { id: a.tenantId },
+        data: { name: 'Renamed clinic', contactPhone: null },
+      });
+      await owner.patient.update({
+        where: { id: a.patientId },
+        data: { lastName: 'Renamed', addressLine: null },
+      });
+
+      expect(await storedPrescription(draft.id)).toEqual(issuedRow);
+      expect(
+        ((await getEncounter(draft.id).expect(200)).body.data as EncounterBody)
+          .prescription,
+      ).toEqual(signed.prescription);
+    });
+
+    it('a voided consultation’s prescription cannot change', async () => {
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id);
+      await send(
+        'post',
+        `/encounters/${draft.id}/void`,
+        { version: saved.version, reason: 'Wrong patient' },
+        asDoctor(),
+      ).expect(200);
+      expectError(
+        await putPrescription(draft.id, { items: [PARACETAMOL] }),
+        409,
+        'RECORD_FINALIZED',
+      );
+      expectError(await removePrescription(draft.id), 409, 'RECORD_FINALIZED');
+    });
+
+    it('a prescription saved while the doctor signs is either issued with the record or refused, never added afterwards', async () => {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const draft = await draftFor();
+        const saved = await prescribed(draft.id, { items: [PARACETAMOL] });
+        const [signResult, saveResult] = await Promise.all([
+          sign(draft.id, saved.version),
+          putPrescription(draft.id, { items: [AMOXICILLIN, PARACETAMOL] }),
+        ]);
+        expect(signResult.status).toBe(200);
+        const stored = await storedPrescription(draft.id);
+        expect(stored?.prescriptionNumber).toMatch(/^RX-\d{6}$/);
+        if (saveResult.status === 200) {
+          // The save went first: the signed record holds its two items.
+          expect(stored?.items).toHaveLength(2);
+        } else {
+          expectError(saveResult, 409, 'RECORD_FINALIZED');
+          expect(stored?.items).toHaveLength(1);
+        }
+        expect(
+          (signResult.body.data as EncounterBody).prescription?.items,
+        ).toHaveLength(stored!.items.length);
+      }
+    });
+  });
+
+  describe('audit and logs', () => {
+    it('records saves, removals and issuing with field names only, never drug names or directions', async () => {
+      const draft = await draftFor();
+      await prescribed(draft.id, {
+        items: [{ genericName: 'DRUG-MARKER', instructions: 'SIG-MARKER' }],
+        notes: 'NOTES-MARKER',
+      });
+      await prescribed(draft.id, {
+        items: [{ genericName: 'DRUG-MARKER', instructions: 'SIG-MARKER' }],
+        notes: 'NOTES-MARKER',
+      });
+      await prescribed(draft.id, {
+        items: [{ genericName: 'DRUG-MARKER', instructions: 'OTHER-SIG' }],
+        notes: 'NOTES-MARKER',
+      });
+      const removed = (await removePrescription(draft.id).expect(200)).body
+        .data as EncounterBody;
+      const again = await prescribed(draft.id, {
+        items: [{ genericName: 'DRUG-MARKER', instructions: 'SIG-MARKER' }],
+      });
+      await sign(draft.id, again.version).expect(200);
+      expect(removed.prescription).toBeNull();
+
+      expect(
+        (await auditRows('encounter.prescription_saved')).map(
+          (row) => row.changedFields,
+        ),
+      ).toEqual([['items', 'notes'], ['items'], ['items']]);
+      expect(await auditRows('encounter.prescription_removed')).toEqual([
+        expect.objectContaining({
+          entityType: 'encounter',
+          entityId: draft.id,
+          changedFields: ['items', 'notes'],
+        }),
+      ]);
+      expect(await auditRows('encounter.prescription_issued')).toHaveLength(1);
+      const everyRow = await owner.auditLog.findMany();
+      expect(JSON.stringify(everyRow, (_, value) => String(value))).not.toMatch(
+        /MARKER/,
+      );
+    });
+
+    it('keeps drug names, directions and notes out of the logs', async () => {
+      const capture = captureOutput();
+      try {
+        const draft = await draftFor();
+        const saved = await prescribed(draft.id, {
+          items: [{ genericName: 'DRUG-MARKER', instructions: 'SIG-MARKER' }],
+          notes: 'NOTES-MARKER',
+        });
+        await putPrescription(draft.id, {
+          items: [{ genericName: 'DRUG-MARKER', instructions: '' }],
+          notes: 'NOTES-MARKER'.repeat(200),
+        }).expect(400);
+        await sign(draft.id, saved.version).expect(200);
+        await getEncounter(draft.id).expect(200);
+      } finally {
+        capture.restore();
+      }
+      expect(capture.text()).toContain('request completed');
+      expect(capture.text()).not.toMatch(
+        /DRUG-MARKER|SIG-MARKER|NOTES-MARKER|PatientMarker/,
+      );
+    });
+
+    it('never lets the answer be cached', async () => {
+      const draft = await draftFor();
+      const res = await putPrescription(draft.id, {
+        items: [PARACETAMOL],
+      }).expect(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+    });
+  });
+
+  describe('isolation', () => {
+    it('another clinic’s consultation is NOT_FOUND and stays unchanged', async () => {
+      const tokenB = asDoctorB();
+      const draftB = await draftFor({
+        clinic: b,
+        doctorEmail: 'b-doctor@example.com',
+        token: tokenB,
+      });
+      const savedB = await prescribed(
+        draftB.id,
+        { items: [PARACETAMOL] },
+        tokenB,
+      );
+      const before = await storedPrescription(draftB.id);
+      expectError(
+        await putPrescription(draftB.id, { items: [AMOXICILLIN] }),
+        404,
+        'NOT_FOUND',
+      );
+      expectError(await removePrescription(draftB.id), 404, 'NOT_FOUND');
+      expect(await storedPrescription(draftB.id)).toEqual(before);
+      expect(
+        (await getEncounter(draftB.id, tokenB).expect(200)).body.data,
+      ).toMatchObject({ version: savedB.version });
+    });
+  });
+});

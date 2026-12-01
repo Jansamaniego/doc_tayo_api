@@ -23,6 +23,8 @@ export const TENANT_OWNED_MODELS = [
   'VitalSigns',
   'Diagnosis',
   'EncounterAmendment',
+  'Prescription',
+  'PrescriptionItem',
 ] as const;
 
 /**

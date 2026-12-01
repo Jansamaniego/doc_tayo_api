@@ -161,7 +161,7 @@ export class EncountersController {
   @ApiOperation({
     summary: 'Sign the consultation',
     description:
-      'Only its own practitioner, with an assessment or a diagnosis. Completes a checked-in appointment. Irreversible: afterwards only amendments can be added.',
+      'Only its own practitioner, with an assessment or a diagnosis. Issues the prescription, if there is one (its number and a copy of the doctor, clinic and patient details as they are now). Completes a checked-in appointment. Irreversible: afterwards only amendments can be added.',
   })
   @ApiOkResponse({ type: EncounterEnvelope })
   @ApiNotFoundResponse({ description: ENCOUNTER_NOT_FOUND_NOTE })
@@ -169,7 +169,10 @@ export class EncountersController {
     description:
       'VERSION_CONFLICT: changed since you read it (reload and check what you sign). CONFLICT: not a draft.',
   })
-  @ApiUnprocessableEntityResponse({ description: 'ENCOUNTER_INCOMPLETE.' })
+  @ApiUnprocessableEntityResponse({
+    description:
+      "ENCOUNTER_INCOMPLETE. PRESCRIBER_DETAILS_MISSING: there is a prescription and the doctor's profile lacks a detail it must show (`details` names the profile field).",
+  })
   async sign(
     @Param() params: EncounterIdParams,
     @Body() dto: EncounterVersionDto,

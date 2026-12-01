@@ -9,7 +9,8 @@ For the people (or AI agent) building the DocTayo web app. It covers the clinica
 | [5.2 Services catalog](#52-services-catalog) | Service picker, price list settings | **Available** |
 | [5.3 Appointments](appointments-integration.md) | Frontend Phase 9: day and week views, booking, walk-ins, check-in, cancel, no-show | **Available** |
 | [5.4 Consultations](consultations-integration.md) | Frontend Phase 10: start a consultation, intake and vital signs, SOAP notes with autosave, diagnoses, sign, amend, void, a patient's history | **Available** |
-| 5.5 Prescriptions and ICD-10 search | Frontend Phase 10 (prescriptions) | Not available yet |
+| [5.5a Prescriptions](consultations-integration.md#f-the-prescription) | Frontend Phase 10: writing the prescription in a consultation; it is numbered and issued at signing | **Available** |
+| 5.5b-c Printing prescriptions (template, signature) and the ICD-10 search | Frontend Phase 10 (printing) | Not available yet |
 
 **Test accounts** (after `npm run db:seed:dev`, password `dev-password-change-me-123`): in Sunrise Clinic, `reception@sunrise.test`, `doctor@sunrise.test`, `nurse@sunrise.test` and `owner@sunrise.test` can all read and manage patients (only the doctor and the nurse can open consultations); `multi@doctayo.test` sees a different patient list in each clinic after switching. The seed registers 8 patients in Sunrise (accents, a child with a guardian, a likely duplicate pair with the same phone, one archived) and 2 in Lakeside.
 
