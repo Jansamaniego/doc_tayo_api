@@ -41,7 +41,7 @@ PostgreSQL RLS is deliberately not enabled yet (ADR-0010); the schema is RLS-rea
 2. Relations to other tenant-owned models use `fields: [tenantId, xId], references: [tenantId, id]`.
 3. Add the model to `TENANT_OWNED_MODELS` in `src/prisma/tenant-owned-models.ts`.
 4. Expose its delegate in `TenantPrismaService` (`TenantModels`).
-5. `test/architecture/tenant-registry.spec.ts` fails until 1-3 are right; add the model's cross-tenant tests to the isolation suite.
+5. `test/architecture/tenant-registry.spec.ts` fails until 1-3 are right. A new route with an id in its path fails `test/isolation-matrix.e2e-spec.ts` until it is listed there with a valid request (another clinic's id must answer `404 NOT_FOUND` and change none of that clinic's rows, which the suite reads from this registry); ids in a body or query get cross-tenant tests in the resource's own suite.
 
 ## Test harness
 

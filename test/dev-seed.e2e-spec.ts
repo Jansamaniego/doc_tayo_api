@@ -4,6 +4,10 @@ import request from 'supertest';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { DEV_SEED, DEV_SEED_PATIENTS, seedDev } from '../src/dev/seed.js';
 import { getBranchDate } from '../src/common/time/branch-day.js';
+import {
+  TENANT_APPEND_ONLY_MODELS,
+  TENANT_OWNED_MODELS,
+} from '../src/prisma/tenant-owned-models.js';
 import { createTestApp } from './setup/create-test-app.js';
 import { createOwnerClient, resetTenancyData } from './support/db.js';
 import { permissionsOfRole } from './support/tenancy-fixtures.js';
@@ -302,6 +306,29 @@ describe('development seed (real PostgreSQL)', () => {
     await login(DEV_SEED.platformAdminEmail).expect(200);
     await login(DEV_SEED.secondClinicOwnerEmail).expect(200);
     await login(DEV_SEED.multiClinicEmail).expect(200);
+  });
+
+  // plans/04-core-clinic-apis.md M8: the whole seed, every tenant table.
+  it('running again adds no row to any tenant table, nor a user or an audit row', async () => {
+    const countEveryTable = async () => {
+      const rowCounts: Record<string, number> = {
+        User: await owner.user.count(),
+      };
+      for (const modelName of [
+        ...TENANT_OWNED_MODELS,
+        ...TENANT_APPEND_ONLY_MODELS,
+      ]) {
+        const delegate = (
+          owner as unknown as Record<string, { count: () => Promise<number> }>
+        )[modelName.charAt(0).toLowerCase() + modelName.slice(1)]!;
+        rowCounts[modelName] = await delegate.count();
+      }
+      return rowCounts;
+    };
+    await seedDev(app);
+    const afterFirstRun = await countEveryTable();
+    await seedDev(app);
+    expect(await countEveryTable()).toEqual(afterFirstRun);
   });
 
   it('leaves no usable setup link behind (the owner is already active)', async () => {

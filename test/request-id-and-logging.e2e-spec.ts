@@ -1,7 +1,11 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
+import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { captureOutput } from './setup/capture-output.js';
 import { createTestApp } from './setup/create-test-app.js';
+import { createOwnerClient, resetTenancyData } from './support/db.js';
+import { bearer } from './support/test-authenticator.js';
+import { seedClinic } from './support/tenancy-fixtures.js';
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -110,5 +114,59 @@ describe('Request id and logging (e2e)', () => {
     }
     // The server-side error log exists, but carries no request payload.
     expect(logs).toContain('INTERNAL_ERROR');
+  });
+
+  // plans/04-core-clinic-apis.md §12.10: a database failure is logged with
+  // its stack, and PostgreSQL's message can quote the failing row.
+  describe('a database failure during a clinical write', () => {
+    const REFUSING_CONSTRAINT = 'log_hygiene_test_refuses_marker';
+    let owner: PrismaClient;
+    let ownerToken: string;
+
+    beforeAll(async () => {
+      owner = createOwnerClient();
+      await resetTenancyData(owner);
+      const clinic = await seedClinic(owner, 'clinic-a', [
+        { email: 'a-owner@example.com', roles: ['owner'] },
+      ]);
+      ownerToken = bearer(
+        clinic.members['a-owner@example.com']!.userId,
+        clinic.tenantId,
+      );
+      await owner.$executeRawUnsafe(
+        `ALTER TABLE patients ADD CONSTRAINT ${REFUSING_CONSTRAINT} CHECK (first_name <> 'PHI500FirstMarker') NOT VALID`,
+      );
+    });
+    afterAll(async () => {
+      await owner.$executeRawUnsafe(
+        `ALTER TABLE patients DROP CONSTRAINT IF EXISTS ${REFUSING_CONSTRAINT}`,
+      );
+      await owner.$disconnect();
+    });
+
+    it('logs the failure without the patient data in the failing row', async () => {
+      const capture = captureOutput();
+      let res;
+      try {
+        res = await http()
+          .post('/api/v1/patients')
+          .set('Authorization', ownerToken)
+          .send({
+            firstName: 'PHI500FirstMarker',
+            lastName: 'PHI500LastMarker',
+            phone: '09175550123',
+            allergies: 'PHI500AllergyMarker',
+          });
+      } finally {
+        capture.restore();
+      }
+      expect(res.status).toBe(500);
+      expect(res.body.error.code).toBe('INTERNAL_ERROR');
+      const logs = capture.text();
+      expect(logs).toContain('INTERNAL_ERROR'); // the failure is still logged
+      expect(logs).toContain(res.headers['x-request-id']);
+      expect(logs).not.toMatch(/PHI500|9175550123/);
+      expect(JSON.stringify(res.body)).not.toMatch(/PHI500|9175550123/);
+    });
   });
 });

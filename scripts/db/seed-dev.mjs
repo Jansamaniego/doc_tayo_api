@@ -7,9 +7,8 @@
 import { NestFactory } from '@nestjs/core';
 
 const { AppModule } = await import('../../dist/app.module.js');
-const { DEV_SEED, DEV_SEED_PATIENTS, seedDev } = await import(
-  '../../dist/dev/seed.js'
-);
+const { DEV_SEED, DEV_SEED_PATIENTS, seedDev } =
+  await import('../../dist/dev/seed.js');
 
 const app = await NestFactory.createApplicationContext(AppModule, {
   logger: ['error', 'warn'],
@@ -24,8 +23,9 @@ try {
     `  Clinic:        ${DEV_SEED.clinicName}`,
     `  Owner:         ${DEV_SEED.ownerEmail}`,
     `  Clinic admin:  ${DEV_SEED.clinicAdminEmail}  (manages staff; not an owner)`,
-    `  Doctor:        ${DEV_SEED.doctorEmail}  (read-only role)`,
-    `  Receptionist:  ${DEV_SEED.receptionistEmail}  (read-only role)`,
+    `  Doctor:        ${DEV_SEED.doctorEmail}  (writes and signs consultations and prescriptions)`,
+    `  Nurse:         ${DEV_SEED.nurseEmail}  (intake and vital signs; reads consultations, writes no notes)`,
+    `  Receptionist:  ${DEV_SEED.receptionistEmail}  (patients and appointments; no medical records)`,
     `  Platform admin: ${DEV_SEED.platformAdminEmail}  (/admin only, no clinic)`,
     '',
     `  Second clinic: ${DEV_SEED.secondClinicName}`,
@@ -33,6 +33,7 @@ try {
     `  Both clinics:  ${DEV_SEED.multiClinicEmail}  (clinic admin in ${DEV_SEED.clinicName}, doctor in ${DEV_SEED.secondClinicName}; picks a clinic after signing in)`,
     `  Patients:      ${DEV_SEED_PATIENTS.sunrise.length} in ${DEV_SEED.clinicName} (accents, a child with a guardian, a likely duplicate pair, one archived), ${DEV_SEED_PATIENTS.lakeside.length} in ${DEV_SEED.secondClinicName}`,
     `  Practitioners: ${DEV_SEED.doctorEmail} and, in ${DEV_SEED.secondClinicName}, ${DEV_SEED.multiClinicEmail}, each with a weekly schedule`,
+    `  Also:          services in both clinics, appointments for today and tomorrow, today's consultations (a nurse's draft, a signed and amended one with an issued prescription), ${DEV_SEED.doctorEmail}'s prescription template and sample signature`,
     `  Password:      ${DEV_SEED.password}`,
     '',
     'These accounts exist only on the database you just seeded.',

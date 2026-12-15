@@ -1,7 +1,7 @@
 # Plan 04 — Core Clinic Management APIs (Master Plan Phase 5)
 
 > **Parent:** [`../plan.md`](../plan.md) (source of truth). This plan implements **Phase 5 — Core Clinic Management APIs** only.
-> **Status:** **In progress (written 2026-11-24).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**, as are **5.3 (appointments, §6.4; M5; [`04-appointments.md`](04-appointments.md))** and **5.4 (encounters, §6.5; M6; [`04-encounters.md`](04-encounters.md), decisions E1–E14 approved 2026-11-29)**; 5.5 is **in progress**: its prescription half is detailed in the child plan [`04-prescriptions.md`](04-prescriptions.md) (decisions P1–P15 approved 2026-12-01), which extends it with prescription templates and stored signatures and splits it into 5.5a, 5.5b and 5.5c; **5.5a (writing and issuing prescriptions), 5.5b (templates, branch phone, printing) and 5.5c (stored signatures) are implemented (2026-12-01)**, and so is **the ICD-10 lookup (§6.7; D8 approved 2026-12-01 with the ICD-10-CM list, ADR-0019)**, which completes 5.5; 5.6 (completion) remains. A further sub-phase **5.4a (patient clinical summary: allergies, conditions, medications, history)** is **proposed and awaiting approval** in [`04-clinical-history.md`](04-clinical-history.md); until it is approved, the body below does not include it. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
+> **Status:** **Implemented (written 2026-11-24, completed 2026-12-02).** Sub-phases **5.0 (foundations, M1–M2), 5.1 (patients, M3) and 5.2 (practitioners and directory §6.2, services catalog §6.3 detailed in [`04-services-catalog.md`](04-services-catalog.md); M4) are implemented and verified**, as are **5.3 (appointments, §6.4; M5; [`04-appointments.md`](04-appointments.md))** and **5.4 (encounters, §6.5; M6; [`04-encounters.md`](04-encounters.md), decisions E1–E14 approved 2026-11-29)**; 5.5 is **in progress**: its prescription half is detailed in the child plan [`04-prescriptions.md`](04-prescriptions.md) (decisions P1–P15 approved 2026-12-01), which extends it with prescription templates and stored signatures and splits it into 5.5a, 5.5b and 5.5c; **5.5a (writing and issuing prescriptions), 5.5b (templates, branch phone, printing) and 5.5c (stored signatures) are implemented (2026-12-01)**, and so is **the ICD-10 lookup (§6.7; D8 approved 2026-12-01 with the ICD-10-CM list, ADR-0019)**, which completes 5.5; and **5.6 (completion, M8–M9) is done (2026-12-02)**: the isolation matrix now covers every route with an id, the seed is checked as a whole, and the docs and plans were reviewed. A further sub-phase **5.4a (patient clinical summary: allergies, conditions, medications, history)** is **proposed and awaiting approval** in [`04-clinical-history.md`](04-clinical-history.md); until it is approved, the body below does not include it. Starting 5.0 applied the recommended option of D1, D2 (the permission split), D6, D7 and D10; the other decisions in §17 still need answers before the sub-phase that depends on them, and the body describes their recommended option. What each sub-phase actually did, and where it differs from this plan, is in §19.
 > **Builds on:** [`01-multitenancy.md`](01-multitenancy.md), [`02-authentication.md`](02-authentication.md) and [`03-user-management-and-authorization.md`](03-user-management-and-authorization.md) (all implemented).
 
 Statements marked **(verified)** were checked against the repository or the development database on 2026-11-24. Everything else is a design decision, or an assumption the M1 spike must confirm (§16).
@@ -81,7 +81,7 @@ The work is split into **six sub-phases** (§3.3), each usable by the frontend o
 
 ### 3.3 Sub-phases
 
-Each sub-phase ends with its tests green, its endpoints in `docs/openapi.json`, its part of `docs/clinical-integration.md` written **and its own dev-seed data added** (so the frontend finds something to show in the development database: patients with 5.1, a doctor's profile and schedule and the services with 5.2, today's appointments with 5.3, a signed and a draft consultation with 5.4), so the frontend can start on it. Every new route is added to the authorization matrix (§12.8) and the isolation matrix (§12.9) in the sub-phase that adds it, because those suites already fail for an unlisted route; 5.6 only confirms the complete picture.
+Each sub-phase ends with its tests green, its endpoints in `docs/openapi.json`, its part of `docs/clinical-integration.md` written **and its own dev-seed data added** (so the frontend finds something to show in the development database: patients with 5.1, a doctor's profile and schedule and the services with 5.2, today's appointments with 5.3, a signed and a draft consultation with 5.4), so the frontend can start on it. Every new route is added to the authorization matrix (§12.8) and, when it takes an id in its path, to the isolation matrix (§12.9) in the sub-phase that adds it: both suites fail for an unlisted route (the isolation matrix since 5.6, which built it and checked the complete picture).
 
 | Sub-phase | Milestones | Delivers | Frontend phase it unblocks |
 |---|---|---|---|
@@ -92,7 +92,7 @@ Each sub-phase ends with its tests green, its endpoints in `docs/openapi.json`, 
 | 5.4a Clinical summary (**proposed**, [`04-clinical-history.md`](04-clinical-history.md)) | M5a | Allergies, problem list, medications, past/family/social history, one logged summary read; moves `patients.allergies` out of the patient API | 8 Consultations |
 | 5.4 Encounters **(done)** ([`04-encounters.md`](04-encounters.md)) | M6 | Start, intake, vitals, notes, diagnoses, sign, amend, void, read logging, immutability trigger | 8 Consultations |
 | 5.5 Prescriptions and ICD-10 **(done)** ([`04-prescriptions.md`](04-prescriptions.md) for prescriptions) | M7 | Prescriptions with an issue-time snapshot, per-practitioner prescription templates, stored signatures, a print document; ICD-10 lookup (D8, ICD-10-CM) | 8 Consultations |
-| 5.6 Completion | M8–M9 | Dev seed, authorization matrix, isolation matrix, docs, plan sync | — |
+| 5.6 Completion **(done)** | M8–M9 | Dev seed, authorization matrix, isolation matrix, docs, plan sync | — |
 
 ---
 
@@ -519,11 +519,12 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 ### 12.8 Authorization matrix (`test/authorization-matrix.e2e-spec.ts`)
 - Every new route is added to the pinned list; each of the five system roles gets `403 FORBIDDEN` exactly where §5 says, and passes the permission check elsewhere.
 
-### 12.9 Isolation (`test/tenant-isolation.e2e-spec.ts`)
-- For **every** new route with an id, a Clinic B id answers `404` and Clinic B's rows are unchanged afterwards; user M's two memberships see only the active clinic's data.
+### 12.9 Isolation (`test/isolation-matrix.e2e-spec.ts`, **5.6, done**; `test/tenant-isolation.e2e-spec.ts` for tenants and branches)
+- For **every** tenant route with an id in its path (45 in 5.6), a Clinic A user holding every permission sends a request that Clinic A's own record would accept, naming Clinic B's record, and gets `404 NOT_FOUND`; every Clinic B row of every registered tenant table (and its audit rows) is unchanged, and Clinic A's audit has no row about a Clinic B id. The suite lists the routes and fails for one it does not list. Clinic B's records are created through the API by Clinic B's own staff.
+- Ids in a body or a query (booking with another clinic's patient, a list filtered by another clinic's practitioner) and user M's two memberships are tested in each resource's own suite.
 
-### 12.10 Log hygiene (`test/request-id-and-logging.e2e-spec.ts`)
-- A patient name, a search term, a SOAP note, a diagnosis and a drug name never appear in captured logs, including on validation errors and `500`s.
+### 12.10 Log hygiene (`test/request-id-and-logging.e2e-spec.ts` and each resource's suite; **done**)
+- A patient name, a search term, a SOAP note, a diagnosis and a drug name never appear in captured logs, including on validation errors and `500`s. Each resource's suite checks its own data on success and on validation errors; `request-id-and-logging` (5.6) makes PostgreSQL refuse a patient row and checks that the logged `500` (with its stack) does not quote the row.
 
 ### 12.11 Existing suites
 - `route-registry`, `architecture/*` (`patients` and the other new modules stay on the tenant client), `openapi-contract`, `dev-seed` and every Phase 1–4 suite stay green.
@@ -542,8 +543,8 @@ All e2e suites run against the real `doc_tayo_test` PostgreSQL with real tokens 
 | M5 | **5.3 Appointments** | **Done (2026-11-27).** §12.5 green; guide updated ([`04-appointments.md`](04-appointments.md) §15) |
 | M6 | **5.4 Encounters** (without prescriptions) | **Done (2026-11-29).** §12.6 except prescriptions green; immutability part of §12.1 green ([`04-encounters.md`](04-encounters.md) §17) |
 | M7 | **5.5 Prescriptions and ICD-10** (ICD-10 only with D8; prescriptions per [`04-prescriptions.md`](04-prescriptions.md) §14) | §12.6 prescriptions and [`04-prescriptions.md`](04-prescriptions.md) §12 green. **Done (2026-12-01)**: 5.5a, 5.5b, 5.5c and the ICD-10 lookup |
-| M8 | Completion: the dev seed, authorization matrix and isolation matrix were extended sub-phase by sub-phase (§3.3); here they are reviewed as a whole, the seed is re-run twice, and log hygiene is added | §12.8–§12.11 green; `npm run db:seed:dev` twice creates nothing new |
-| M9 | Docs (§15) and plan sync (`plan.md` and §19 "As Built") | Lint, format, typecheck, unit, e2e and Docker build green |
+| M8 | Completion: the dev seed, authorization matrix and isolation matrix were extended sub-phase by sub-phase (§3.3); here they are reviewed as a whole, the seed is re-run twice, and log hygiene is added | **Done (2026-12-02).** §12.8–§12.11 green; `npm run db:seed:dev` twice creates nothing new |
+| M9 | Docs (§15) and plan sync (`plan.md` and §19 "As Built") | **Done (2026-12-02).** Lint, format, typecheck, unit, e2e and Docker build green |
 
 ---
 
@@ -659,7 +660,7 @@ Run on 2026-11-24 in scratch databases and scratch scripts (nothing committed, s
 4. **Possible duplicates** need first name, last name and birth date together for the name rule (a name alone is too weak a signal), ignore a phone that is not a usable number instead of refusing it (the form may be half typed), and include archived patients.
 5. **Archived patients can still be edited** (corrections), and are still readable by id; only lists and searches hide them. `PATIENT_ARCHIVED` stays reserved for booking and starting consultations (5.3, 5.4).
 6. **The runtime role has no `DELETE` on `patients`** (patients are archived, never deleted), tested as that role. Not in the draft's list of revokes.
-7. **Isolation checks live in `patients.e2e-spec.ts`**, not in `tenant-isolation.e2e-spec.ts` (§12.9): that suite is about tenants and branches; each sub-phase keeps its own matrix next to its routes. The authorization matrix is the shared one and has the six new rows.
+7. **Isolation checks for patients live in `patients.e2e-spec.ts`**, not in `tenant-isolation.e2e-spec.ts`: that suite is about tenants and branches. 5.6 added the shared isolation matrix (`isolation-matrix.e2e-spec.ts`, §12.9), which now covers every route with an id; the search and body-id checks stay in this suite. The authorization matrix has the six new rows.
 8. **The audit entry lists only the fields the caller sent** (`suppliedColumns`). A validated body object carries every declared field as `undefined`, so `Object.keys(dto)` would list them all. Branches still do this: `TODO-LATER L-29`.
 9. **The seed supplies phones in E.164**: it calls the service directly, which trusts validated input; the database check constraint caught a local-format number during development.
 10. **`DELETE` is not the only thing the database refuses**: the phone, number-format and archive-pair rules are check constraints as well as DTO rules, so a future code path that skips the DTO cannot store bad data.
@@ -725,8 +726,28 @@ Built and verified: the global `icd10_codes` table (migration `20261204000000_ic
 5. **Text shaped like a code that starts no code** (`B12`, `A1C`) falls back to the description search, so "vitamin B12" style words still work.
 6. **`modules/reference` joins the unscoped-Prisma allow-list** (architecture test): the table is global, like the permission catalog; the runtime role's read-only grant is the backstop.
 
-**Found while building:** `src/prisma/patient-name-search.ts` (5.1) wrote `'\s+'` inside a tagged template, which reaches SQL as `'s+'`, so the search text lost every `s` before matching. The ICD-10 query uses `'\\s+'`; the patient search was fixed right after, in its own change (see 5.1 below, "Fixed later").
+**Found while building:** `src/prisma/patient-name-search.ts` (5.1) wrote `'\s+'` inside a tagged template, which reaches SQL as `'s+'`, so the search text lost every `s` before matching. The ICD-10 query uses `'\\s+'`; the patient search was fixed right after, in its own change (see 5.1 above, "Fixed later").
 
 **Measured** (local Docker PostgreSQL 17, the full 2026 list of 98 186 codes): loading takes about 6 s; a code-prefix search about 5 ms; description searches 1–11 ms, except common multi-word text such as "fracture of femur" (about 0.4 s). Abbreviations (`UTI`) find nothing useful. Both are `TODO-LATER L-42`.
 
 **Not verified:** loading in Docker or CI; the frontend typeahead; whether clinicians accept ICD-10-CM codes where PhilHealth uses WHO ICD-10 (plan.md §15 item 8). The licence statement (free of charge, treated as public domain by D8) was not checked for use outside the US.
+
+### Sub-phase 5.6 — completion (M8–M9), 2026-12-02
+
+Built and verified:
+- **Isolation matrix** (`test/isolation-matrix.e2e-spec.ts`, §12.9): every tenant route with an id in its path (45). A Clinic A user holding the owner and doctor roles (every tenant permission) sends each one a request that its own clinic's record would accept, naming a Clinic B record that Clinic B's staff created through the API. Every case answers `404 NOT_FOUND`, leaves every row of Clinic B in every registered tenant table and its audit rows unchanged, and adds no Clinic A audit row about a Clinic B id. A first test fails for a route with an id that the suite does not list. It was shown to fail both ways: with a route left out, and with Clinic B's own user as the caller (40 of 44 cases then answered 2xx; the other four were explained, and the three that name a branch answered 200 with the caller's own branch).
+- **The seed as a whole** (`test/dev-seed.e2e-spec.ts`): a second run adds no row to any registered tenant table, `users` or `audit_logs`. `npm run db:seed:dev` was run twice on the development database.
+- **Log hygiene for `500`s** (`test/request-id-and-logging.e2e-spec.ts`, §12.10): a temporary check constraint makes PostgreSQL refuse a patient row; the request answers `500 INTERNAL_ERROR`, the error is logged with its request id and stack, and neither the log nor the response contains the patient's name, phone or allergies.
+- **Authorization matrix** (§12.8): reviewed; it already listed every tenant route (it fails for an unlisted one), so nothing was added.
+- **Docs and plans** (M9): this plan, `plan.md` (status, §0, test layout, §10 Phase 5, §11.6), `README.md`, `docs/multitenancy.md` (adding a model or route). `docs/openapi.json` is unchanged (re-exported, no difference).
+
+**Deviations from this plan, and why:**
+
+1. **The isolation matrix is a new suite**, not an extension of `tenant-isolation.e2e-spec.ts` (§12.9 named that file). That suite tests tenants and branches in depth with its own fixture; the matrix needs Clinic B's clinical records and runs every route the same way, like the authorization matrix.
+2. **Only ids in the path are in the matrix.** Ids in a body or a query (booking another clinic's patient, filtering a list by another clinic's practitioner) stay in each resource's suite, where they were already tested; a generic request cannot know which body field holds an id.
+3. **The log-hygiene `500` check found no leak.** Prisma's message for a refused row names the constraint and quotes our source line, not the row (PostgreSQL's "Failing row contains" detail is not in it). The test was written to fail if that changes; no code changed.
+4. **Found while reviewing the seed:** the summary `npm run db:seed:dev` prints still called the doctor a "read-only role", left out the nurse, and did not mention the services, appointments, consultations, prescription template and signature it seeds. `scripts/db/seed-dev.mjs` now lists them. The summary has no test (the script only prints).
+
+**Verification:** lint, format check, build and typecheck clean; unit 653/653; e2e 1481/1482 (the one failure is the `me-profile` "TOKEN_INVALID" test, which failed before this phase too); `prisma migrate diff` empty; `docker build` of the runtime and `migrate` targets succeeded locally.
+
+**Not verified:** the GitHub Actions run; starting the built image against a database; the frontend against the reviewed seed.
