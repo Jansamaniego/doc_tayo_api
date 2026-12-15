@@ -3,7 +3,7 @@
 > **Parent:** [`04-core-clinic-apis.md`](04-core-clinic-apis.md) §6.5 (and §4.1, §7.6–§7.9, §8, §9, §10, §12.1, §12.6, M6). The parent stays the source of truth for Phase 5; this plan details sub-phase 5.4 and settles what the parent leaves open.
 > **Status:** **Implemented (2026-11-29).** E1–E14 approved as recommended the same day (§14). The clinician questions Q8 items 1–3 (parent §17) are still unanswered; their recommended answers are built and recorded as assumptions (§14). What was built and where it differs from this plan: §17.
 > **Closes:** milestone **M6** of the parent (encounters without prescriptions; prescriptions and ICD-10 are 5.5, M7). It unblocks frontend Phase 10 (consultations, frontend request D-15, without prescriptions and ICD-10 search).
-> **Order with 5.4a:** this plan works whether or not the proposed clinical summary ([`04-clinical-history.md`](04-clinical-history.md)) is built first. What changes if it is: §15.
+> **Order with 5.4a:** the clinical summary ([`04-clinical-history.md`](04-clinical-history.md)) was built after this plan (2026-12-15); what that changed here: §15.
 
 Statements marked **(verified)** were checked against the repository on 2026-11-29. §2 describes the repository **before** the work; the rest describes what was built (§17 lists where it differs from the first draft).
 
@@ -367,13 +367,13 @@ Real PostgreSQL (`doc_tayo_test`), real tokens where the suite already uses them
 
 Clinician questions this sub-phase depends on (parent §17, Q8): item 1 (what a signed consultation must contain: E6), item 2 (vital-sign ranges: §7.2), item 3 (who may start a consultation and record vitals: today nurse and doctor, not reception). **Unanswered when building started (2026-11-29), so the recommended answers are built as assumptions:** a non-blank assessment or a diagnosis; the parent §7.6 ranges; nurses and doctors only. Each is one change if clinicians answer otherwise (a policy function, the range constants and the migration's check, or a role template).
 
-## 15. If 5.4a (clinical summary) is built first
+## 15. The clinical summary (5.4a, built 2026-12-15)
 
-From [`04-clinical-history.md`](04-clinical-history.md) §9, only if H1 is approved:
+From [`04-clinical-history.md`](04-clinical-history.md) §9:
 
-- The history row already carries the chief complaint and all diagnoses (§5.1 adopts this either way).
-- **Add a diagnosis to the problem list in one step:** `POST /encounters/:id/diagnoses/:diagnosisId/add-to-problem-list` (`encounters.document`) creates a `patient_conditions` row with `source_encounter_id`; nothing is added automatically. Not built if 5.4a is not.
-- The encounter response does not embed the summary; the screen calls `GET /patients/:id/clinical-summary` (one more logged read).
+- The history row carries the chief complaint and all diagnoses (built in 5.4, §5.1).
+- **Adding a diagnosis to the problem list in one step** (`POST /encounters/:id/diagnoses/:diagnosisId/add-to-problem-list`, a `patient_conditions.source_encounter_id`) was **not built**: deferred with 5.4a's approval, `TODO-LATER L-43`. The doctor records the condition in the summary.
+- The encounter response does not embed the summary; the screen calls `GET /patients/:patientId/clinical-summary` (one more logged read).
 
 ## 16. Milestones
 

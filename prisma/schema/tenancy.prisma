@@ -52,6 +52,11 @@ model Tenant {
   prescriptionItems      PrescriptionItem[]
   prescriptionTemplates  PrescriptionTemplate[]
   practitionerSignatures PractitionerSignature[]
+  patientAllergies       PatientAllergy[]
+  allergyAssessments     PatientAllergyAssessment[]
+  patientConditions      PatientCondition[]
+  patientMedications     PatientMedication[]
+  patientHistoryEntries  PatientHistoryEntry[]
 
   rolePermissions RolePermission[]
   membershipRoles MembershipRole[]
@@ -111,20 +116,29 @@ model TenantMembership {
   appointmentsCreated        Appointment[] @relation("AppointmentCreatedBy")
   appointmentsUpdated        Appointment[] @relation("AppointmentUpdatedBy")
 
-  encountersAsPractitioner     Encounter[]             @relation("EncounterPractitioner")
-  encountersFinalized          Encounter[]             @relation("EncounterFinalizedBy")
-  encountersCreated            Encounter[]             @relation("EncounterCreatedBy")
-  encountersUpdated            Encounter[]             @relation("EncounterUpdatedBy")
-  vitalSignsRecorded           VitalSigns[]            @relation("VitalSignsRecordedBy")
-  diagnosesCreated             Diagnosis[]             @relation("DiagnosisCreatedBy")
-  diagnosesUpdated             Diagnosis[]             @relation("DiagnosisUpdatedBy")
-  amendmentsAuthored           EncounterAmendment[]    @relation("EncounterAmendmentAuthor")
-  prescriptionsCreated         Prescription[]          @relation("PrescriptionCreatedBy")
-  prescriptionsUpdated         Prescription[]          @relation("PrescriptionUpdatedBy")
-  prescriptionTemplatesCreated PrescriptionTemplate[]  @relation("PrescriptionTemplateCreatedBy")
-  prescriptionTemplatesUpdated PrescriptionTemplate[]  @relation("PrescriptionTemplateUpdatedBy")
-  signaturesUploaded           PractitionerSignature[] @relation("PractitionerSignatureUploadedBy")
-  signaturesRetired            PractitionerSignature[] @relation("PractitionerSignatureRetiredBy")
+  encountersAsPractitioner     Encounter[]                @relation("EncounterPractitioner")
+  encountersFinalized          Encounter[]                @relation("EncounterFinalizedBy")
+  encountersCreated            Encounter[]                @relation("EncounterCreatedBy")
+  encountersUpdated            Encounter[]                @relation("EncounterUpdatedBy")
+  vitalSignsRecorded           VitalSigns[]               @relation("VitalSignsRecordedBy")
+  diagnosesCreated             Diagnosis[]                @relation("DiagnosisCreatedBy")
+  diagnosesUpdated             Diagnosis[]                @relation("DiagnosisUpdatedBy")
+  amendmentsAuthored           EncounterAmendment[]       @relation("EncounterAmendmentAuthor")
+  prescriptionsCreated         Prescription[]             @relation("PrescriptionCreatedBy")
+  prescriptionsUpdated         Prescription[]             @relation("PrescriptionUpdatedBy")
+  prescriptionTemplatesCreated PrescriptionTemplate[]     @relation("PrescriptionTemplateCreatedBy")
+  prescriptionTemplatesUpdated PrescriptionTemplate[]     @relation("PrescriptionTemplateUpdatedBy")
+  signaturesUploaded           PractitionerSignature[]    @relation("PractitionerSignatureUploadedBy")
+  signaturesRetired            PractitionerSignature[]    @relation("PractitionerSignatureRetiredBy")
+  allergiesCreated             PatientAllergy[]           @relation("PatientAllergyCreatedBy")
+  allergiesUpdated             PatientAllergy[]           @relation("PatientAllergyUpdatedBy")
+  noKnownAllergiesConfirmed    PatientAllergyAssessment[] @relation("PatientAllergyAssessmentConfirmedBy")
+  conditionsCreated            PatientCondition[]         @relation("PatientConditionCreatedBy")
+  conditionsUpdated            PatientCondition[]         @relation("PatientConditionUpdatedBy")
+  medicationsCreated           PatientMedication[]        @relation("PatientMedicationCreatedBy")
+  medicationsUpdated           PatientMedication[]        @relation("PatientMedicationUpdatedBy")
+  historyEntriesCreated        PatientHistoryEntry[]      @relation("PatientHistoryEntryCreatedBy")
+  historyEntriesUpdated        PatientHistoryEntry[]      @relation("PatientHistoryEntryUpdatedBy")
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])

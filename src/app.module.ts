@@ -10,6 +10,7 @@ import { MaintenanceModule } from './modules/maintenance/maintenance.module.js';
 import { AccessControlModule } from './modules/access-control/access-control.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AppointmentsModule } from './modules/appointments/appointments.module.js';
+import { ClinicalSummaryModule } from './modules/clinical-summary/clinical-summary.module.js';
 import { EncountersModule } from './modules/encounters/encounters.module.js';
 import { ApiIdempotencyModule } from './modules/idempotency/idempotency.module.js';
 import { PractitionersModule } from './modules/practitioners/practitioners.module.js';
@@ -38,6 +39,7 @@ import { buildObserveOptions, ObserveModule } from './observability/observe.js';
     ServiceCatalogModule,
     AppointmentsModule,
     EncountersModule,
+    ClinicalSummaryModule,
     ReferenceModule,
     UsersModule,
     MembersModule,

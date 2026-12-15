@@ -165,13 +165,6 @@ export class CreatePatientDto {
   @Matches(E164)
   guardianPhone?: string | null;
 
-  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 2000 })
-  @TrimToNull()
-  @IsOptional()
-  @IsString()
-  @MaxLength(2000)
-  allergies?: string | null;
-
   @ApiPropertyOptional({
     type: String,
     nullable: true,
@@ -285,13 +278,6 @@ export class UpdatePatientDto {
   @IsOptional()
   @Matches(E164)
   guardianPhone?: string | null;
-
-  @ApiPropertyOptional({ nullable: true, type: String, maxLength: 2000 })
-  @TrimToNull()
-  @IsOptional()
-  @IsString()
-  @MaxLength(2000)
-  allergies?: string | null;
 
   @ApiPropertyOptional({ nullable: true, type: String, maxLength: 2000 })
   @TrimToNull()
@@ -430,7 +416,6 @@ export class PatientResponse {
   @ApiProperty({ type: String, nullable: true }) province!: string | null;
   @ApiProperty({ type: String, nullable: true }) guardianName!: string | null;
   @ApiProperty({ type: String, nullable: true }) guardianPhone!: string | null;
-  @ApiProperty({ type: String, nullable: true }) allergies!: string | null;
   @ApiProperty({ type: String, nullable: true }) notes!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   archivedAt!: string | null;
@@ -500,7 +485,6 @@ export function toPatientResponse(patient: Patient): PatientResponse {
     province: patient.province,
     guardianName: patient.guardianName,
     guardianPhone: patient.guardianPhone,
-    allergies: patient.allergies,
     notes: patient.notes,
     archivedAt: patient.archivedAt?.toISOString() ?? null,
     archiveReason: patient.archiveReason,

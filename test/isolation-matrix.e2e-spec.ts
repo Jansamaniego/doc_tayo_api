@@ -32,6 +32,10 @@ interface ClinicBRecordIds {
   encounterId: string;
   vitalSignsId: string;
   diagnosisId: string;
+  allergyId: string;
+  conditionId: string;
+  medicationId: string;
+  historyEntryId: string;
 }
 
 interface IsolationCase {
@@ -94,6 +98,63 @@ const CASES: Record<string, IsolationCase> = {
   },
   'GET patients/:patientId/encounters': {
     path: (bIds) => `patients/${bIds.patientId}/encounters`,
+  },
+  'GET patients/:patientId/clinical-summary': {
+    path: (bIds) => `patients/${bIds.patientId}/clinical-summary`,
+  },
+  'POST patients/:patientId/allergies': {
+    path: (bIds) => `patients/${bIds.patientId}/allergies`,
+    body: () => ({ substance: 'Sulfa', category: 'medication' }),
+  },
+  'POST patients/:patientId/allergies/no-known': {
+    path: (bIds) => `patients/${bIds.patientId}/allergies/no-known`,
+  },
+  'POST patients/:patientId/allergies/:entryId/inactivate': {
+    path: (bIds) =>
+      `patients/${bIds.patientId}/allergies/${bIds.allergyId}/inactivate`,
+    body: () => ({ reason: 'Moved', version: 1 }),
+  },
+  'POST patients/:patientId/allergies/:entryId/entered-in-error': {
+    path: (bIds) =>
+      `patients/${bIds.patientId}/allergies/${bIds.allergyId}/entered-in-error`,
+    body: () => ({ reason: 'Moved', version: 1 }),
+  },
+  'POST patients/:patientId/conditions': {
+    path: (bIds) => `patients/${bIds.patientId}/conditions`,
+    body: () => ({ description: 'Moved' }),
+  },
+  'POST patients/:patientId/conditions/:entryId/resolve': {
+    path: (bIds) =>
+      `patients/${bIds.patientId}/conditions/${bIds.conditionId}/resolve`,
+    body: VERSION_ONLY,
+  },
+  'POST patients/:patientId/conditions/:entryId/entered-in-error': {
+    path: (bIds) =>
+      `patients/${bIds.patientId}/conditions/${bIds.conditionId}/entered-in-error`,
+    body: () => ({ reason: 'Moved', version: 1 }),
+  },
+  'POST patients/:patientId/medications': {
+    path: (bIds) => `patients/${bIds.patientId}/medications`,
+    body: () => ({ genericName: 'Moved' }),
+  },
+  'POST patients/:patientId/medications/:entryId/stop': {
+    path: (bIds) =>
+      `patients/${bIds.patientId}/medications/${bIds.medicationId}/stop`,
+    body: VERSION_ONLY,
+  },
+  'POST patients/:patientId/medications/:entryId/entered-in-error': {
+    path: (bIds) =>
+      `patients/${bIds.patientId}/medications/${bIds.medicationId}/entered-in-error`,
+    body: () => ({ reason: 'Moved', version: 1 }),
+  },
+  'POST patients/:patientId/history-entries': {
+    path: (bIds) => `patients/${bIds.patientId}/history-entries`,
+    body: () => ({ category: 'social', description: 'Moved' }),
+  },
+  'POST patients/:patientId/history-entries/:entryId/entered-in-error': {
+    path: (bIds) =>
+      `patients/${bIds.patientId}/history-entries/${bIds.historyEntryId}/entered-in-error`,
+    body: () => ({ reason: 'Moved', version: 1 }),
   },
   'GET practitioners/:profileId': {
     path: (bIds) => `practitioners/${bIds.profileId}`,
@@ -376,6 +437,26 @@ describe('isolation matrix (real PostgreSQL)', () => {
     await asBBoss('put', `encounters/${encounter.id}/prescription`, {
       items: [{ genericName: 'Paracetamol', instructions: 'As needed' }],
     });
+    const allergy = await asBBoss<{ id: string }>(
+      'post',
+      `patients/${patient.id}/allergies`,
+      { substance: 'Penicillin', category: 'medication' },
+    );
+    const condition = await asBBoss<{ id: string }>(
+      'post',
+      `patients/${patient.id}/conditions`,
+      { description: 'Asthma' },
+    );
+    const medication = await asBBoss<{ id: string }>(
+      'post',
+      `patients/${patient.id}/medications`,
+      { genericName: 'Salbutamol' },
+    );
+    const historyEntry = await asBBoss<{ id: string }>(
+      'post',
+      `patients/${patient.id}/history-entries`,
+      { category: 'surgery', description: 'Appendectomy' },
+    );
     const invitation = await asBBoss<{ id: string }>('post', 'invitations', {
       email: 'b-invitee@example.com',
       roleId: b.roleIds['receptionist'],
@@ -391,6 +472,10 @@ describe('isolation matrix (real PostgreSQL)', () => {
       encounterId: encounter.id,
       vitalSignsId: withVitalSigns.vitalSigns[0]!.id,
       diagnosisId: withDiagnosis.diagnoses[0]!.id,
+      allergyId: allergy.id,
+      conditionId: condition.id,
+      medicationId: medication.id,
+      historyEntryId: historyEntry.id,
     };
   }
 

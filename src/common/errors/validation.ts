@@ -20,6 +20,8 @@ const CONSTRAINT_TO_CODE: Record<string, FieldErrorCode> = {
   isTimeZone: 'INVALID_VALUE',
   isCalendarDate: 'INVALID_VALUE',
   isBirthDateInRange: 'OUT_OF_RANGE',
+  isPartialDate: 'INVALID_VALUE',
+  isPartialDateInRange: 'OUT_OF_RANGE',
   isEnum: 'INVALID_VALUE',
   min: 'OUT_OF_RANGE',
   max: 'OUT_OF_RANGE',

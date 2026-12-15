@@ -8,6 +8,7 @@ For the people (or AI agent) building the DocTayo web app. It covers the clinica
 | [5.2 Practitioners and directory](#52-practitioners-and-directory) | Doctor and staff pickers, doctor profiles and weekly schedules | **Available** |
 | [5.2 Services catalog](#52-services-catalog) | Service picker, price list settings | **Available** |
 | [5.3 Appointments](appointments-integration.md) | Frontend Phase 9: day and week views, booking, walk-ins, check-in, cancel, no-show | **Available** |
+| [5.4a Clinical summary](#54a-clinical-summary) | Frontend Phase 10: the patient's allergies (with "not assessed" / "no known allergies"), problem list, medications and history, on the patient page and beside the consultation | **Available** (since 2026-12-15; removed `allergies` from the patient) |
 | [5.4 Consultations](consultations-integration.md) | Frontend Phase 10: start a consultation, intake and vital signs, SOAP notes with autosave, diagnoses, sign, amend, void, a patient's history | **Available** |
 | [5.5a Prescriptions](consultations-integration.md#f-the-prescription) | Frontend Phase 10: writing the prescription in a consultation; it is numbered and issued at signing | **Available** |
 | [5.5b Printing prescriptions](consultations-integration.md#g-printing-a-prescription) | Frontend Phase 10: printing a prescription, each doctor's header and footer template, the branch phone | **Available** |
@@ -37,7 +38,7 @@ For the people (or AI agent) building the DocTayo web app. It covers the clinica
 
 ### The patient
 
-`id`, `patientNumber` (`P-000123`, unique **within the clinic**, shown to staff and printed on slips), `firstName`, `middleName`, `lastName`, `suffix`, `sex` (`female`, `male`, `unknown`), `birthDate` (`YYYY-MM-DD`, a date and never a time: do not run it through a time zone), `phone` (always `+639171234567`-style), `email`, `addressLine`, `city`, `province`, `guardianName`, `guardianPhone`, `allergies`, `notes` (non-clinical, for the front desk), `archivedAt`, `archiveReason`, `version`, `createdAt`, `updatedAt`. A patient response never contains clinical records (those come with 5.4) and never the ids of the staff who created or changed it.
+`id`, `patientNumber` (`P-000123`, unique **within the clinic**, shown to staff and printed on slips), `firstName`, `middleName`, `lastName`, `suffix`, `sex` (`female`, `male`, `unknown`), `birthDate` (`YYYY-MM-DD`, a date and never a time: do not run it through a time zone), `phone` (always `+639171234567`-style), `email`, `addressLine`, `city`, `province`, `guardianName`, `guardianPhone`, `notes` (non-clinical, for the front desk), `archivedAt`, `archiveReason`, `version`, `createdAt`, `updatedAt`. A patient response never contains clinical records (consultations, 5.4; the clinical summary with the allergies, [5.4a](#54a-clinical-summary)) and never the ids of the staff who created or changed it. **`allergies` was removed from the patient in 5.4a** (2026-12-15): it is no longer in responses, and a body that still sends it is `400 VALIDATION_FAILED` with `UNKNOWN_FIELD` on `allergies`. Allergies are recorded in the clinical summary, by clinical roles only.
 
 Only `firstName` and `lastName` are required. Leave an optional field out, or send `null` or blank text, for "no value". `sex` defaults to `unknown`.
 
@@ -155,6 +156,43 @@ Who sees what: `services.read` (all five default roles) lists and views; `servic
 ## 5.3 Appointments
 
 **Detailed in [appointments-integration.md](appointments-integration.md)**: the day and week views, booking and walk-ins, check-in, cancel and no-show, rescheduling, a patient's visits, every error and what to show, and the seeded appointments. In short: all five default roles hold `appointments.read` and `appointments.manage`; dates are days in the branch's time zone; booking sends an `Idempotency-Key` and every change sends `version`; the database refuses double booking (`409 APPOINTMENT_OVERLAP`); the visit reason is the purpose of the visit, never symptoms.
+
+## 5.4a Clinical summary
+
+What the patient has, on one screen, without opening past visits ([plans/04-clinical-history.md](../plans/04-clinical-history.md), [ADR-0020](adr/0020-clinical-summary-entries-never-edited.md)). Clinical roles only: the doctor and the nurse read it; reception, owners and clinic admins get `403` (hide the section when `GET /me` lacks `encounters.read`).
+
+| Screen | Call | Permission |
+|---|---|---|
+| The summary (patient page, consultation side panel) | `GET /patients/:patientId/clinical-summary?includeEnteredInError=` | `encounters.read` |
+| Add an allergy | `POST /patients/:patientId/allergies` with an `Idempotency-Key` | `encounters.intake` (nurse, doctor) |
+| "No known allergies" button | `POST /patients/:patientId/allergies/no-known` (no body) | `encounters.intake` |
+| Allergy no longer applies | `POST …/allergies/:entryId/inactivate` (`reason`, `version`) | `encounters.document` (doctor) |
+| Add a condition (problem list) | `POST /patients/:patientId/conditions` with an `Idempotency-Key` | `encounters.document` |
+| Condition resolved | `POST …/conditions/:entryId/resolve` (`resolvedOn?`, `version`) | `encounters.document` |
+| Add a medication | `POST /patients/:patientId/medications` with an `Idempotency-Key` | `encounters.intake` |
+| Medication stopped | `POST …/medications/:entryId/stop` (`stoppedOn?`, `version`) | `encounters.document` |
+| Add past, family or social history | `POST /patients/:patientId/history-entries` with an `Idempotency-Key` | `encounters.intake` |
+| A mistake, in any section | `POST …/{allergies,conditions,medications,history-entries}/:entryId/entered-in-error` (`reason`, `version`) | `encounters.document` |
+
+**The summary is one answer, not paginated**: `allergyState`, `noKnownAllergiesAt`, and the lists `allergies` (active first, most severe first), `conditions` (active, then resolved), `medications` (current, then stopped) and `history` (surgery, hospitalisation, family, social, other; newest date first). Each section holds at most 200 entries per patient. Every read is logged (as a consultation read is), so fetch it when the screen opens, not on a timer. It works for an archived patient; writes for one are `409 PATIENT_ARCHIVED`.
+
+**Show the three allergy states differently.** `not_assessed` (nobody has asked: prompt the nurse or doctor), `no_known_allergies` (a clinician confirmed none, with the time), `has_allergies`. An empty `allergies` list alone does **not** mean "no allergies". Recording an allergy ends a "no known allergies" confirmation; confirming while an allergy is active is `409 CONFLICT`. Allergies moved from the old patient field arrive as `category: other`, `severity: unknown`, with the note "Moved from the patient record; not yet reviewed by a clinician", and the text as typed (it may even say "none"): ask the doctor to review them.
+
+**Entries are never edited or deleted.** There is no edit button: to correct one, mark it entered in error (with a reason) and add it again. Entries in error are hidden unless `includeEnteredInError=true`, and nothing more can be done with them. Each write answers with the entry (`version` moved on); the "no known allergies" call answers with the allergy state. Re-read the summary after a write.
+
+**Dates are partial**: `YYYY`, `YYYY-MM` or `YYYY-MM-DD` (patients often remember only a year), from 1900 and not in the future; offer a year-only input. A resolve or stop date may not be before the start (`2020` is not before `2020-05`); otherwise `400` `OUT_OF_RANGE` on `resolvedOn` / `stoppedOn`. `relative` is accepted only for family history. Severity is `severe`, `moderate`, `mild` or `unknown` (default).
+
+| Code | When | What the screen does |
+|---|---|---|
+| `VALIDATION_FAILED` | Bad or missing field | Show each `details[].message` at its field |
+| `NOT_FOUND` | Unknown patient or entry, an entry of another patient, or another clinic's | "We could not find this" |
+| `CONFLICT_UNIQUE` | An active allergy to the same substance, or an active condition with the same description, already exists (any letter case) | Point at the existing entry |
+| `CONFLICT` | The entry is not in a status this change starts from; "no known allergies" while an allergy is active; a section already holds 200 entries | Reload the summary |
+| `VERSION_CONFLICT` | Someone changed the entry first | Reload the summary |
+| `PATIENT_ARCHIVED` | Any write for an archived patient | "Restore the patient first" |
+| `FORBIDDEN` | Not a clinical role, or a nurse taking an entry off a list or adding a condition | Hide the control |
+
+The dev seed gives Sunrise patients summaries: Pedro Bautista Jr. (diabetes and hypertension, a resolved pneumonia, two current and one stopped medication, a drug allergy, surgery, family and social history), Maria Santos (a severe penicillin allergy and asthma), Lourdes Navarro (conditions, medications with one entered in error, a hospital stay), Angela Reyes ("no known allergies"); Maria Theresa Santos has none (`not_assessed`). On a database seeded before 5.4a, Maria Santos keeps the allergy moved from her old patient field instead.
 
 ## 5.4 Consultations
 

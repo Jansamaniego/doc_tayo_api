@@ -649,4 +649,127 @@ describe('development seed (real PostgreSQL)', () => {
       });
     });
   });
+
+  describe('sample clinical summaries (sub-phase 5.4a)', () => {
+    const sunrisePatient = (firstName: string, middleName: string | null) =>
+      owner.patient.findFirstOrThrow({
+        where: {
+          tenant: { slug: DEV_SEED.clinicSlug },
+          firstName,
+          middleName,
+        },
+      });
+    const readSummary = async (patientId: string) => {
+      const res = await login(DEV_SEED.doctorEmail).expect(200);
+      return (
+        await request(app.getHttpServer())
+          .get(`/api/v1/patients/${patientId}/clinical-summary`)
+          .query({ includeEnteredInError: true })
+          .set('Authorization', `Bearer ${res.body.data.accessToken as string}`)
+          .expect(200)
+      ).body.data as {
+        allergyState: string;
+        allergies: { substance: string; severity: string; status: string }[];
+        conditions: { description: string; status: string }[];
+        medications: { genericName: string; status: string }[];
+        history: { category: string; status: string }[];
+      };
+    };
+    const statusesOf = (entries: { status: string }[]) =>
+      entries.map((entry) => entry.status).sort();
+
+    it('gives five Sunrise patients the histories of the plan, read by the doctor in one request', async () => {
+      await seedDev(app);
+      const pedro = await readSummary((await sunrisePatient('Pedro', null)).id);
+      expect(pedro.allergyState).toBe('has_allergies');
+      expect(statusesOf(pedro.conditions)).toEqual([
+        'active',
+        'active',
+        'resolved',
+      ]);
+      expect(statusesOf(pedro.medications)).toEqual([
+        'current',
+        'current',
+        'stopped',
+      ]);
+      expect(pedro.history.map((entry) => entry.category).sort()).toEqual([
+        'family',
+        'social',
+        'surgery',
+      ]);
+
+      const maria = await readSummary((await sunrisePatient('Maria', null)).id);
+      expect(maria.allergies).toEqual([
+        expect.objectContaining({
+          substance: 'Penicillin',
+          severity: 'severe',
+        }),
+      ]);
+      expect(maria.conditions).toEqual([
+        expect.objectContaining({ description: 'Asthma', status: 'active' }),
+      ]);
+
+      const lourdes = await readSummary(
+        (await sunrisePatient('Lourdes', null)).id,
+      );
+      expect(lourdes.conditions.length).toBeGreaterThanOrEqual(2);
+      expect(lourdes.medications.length).toBeGreaterThanOrEqual(2);
+      expect(lourdes.history.map((entry) => entry.category)).toContain(
+        'hospitalisation',
+      );
+      expect(
+        [
+          ...lourdes.allergies,
+          ...lourdes.conditions,
+          ...lourdes.medications,
+          ...lourdes.history,
+        ].filter((entry) => entry.status === 'entered_in_error'),
+      ).toHaveLength(1);
+
+      const angela = await readSummary(
+        (await sunrisePatient('Angela', null)).id,
+      );
+      expect(angela).toMatchObject({
+        allergyState: 'no_known_allergies',
+        allergies: [],
+        conditions: [],
+        medications: [],
+        history: [],
+      });
+
+      const mariaTheresa = await readSummary(
+        (await sunrisePatient('Maria', 'Theresa')).id,
+      );
+      expect(mariaTheresa.allergyState).toBe('not_assessed');
+
+      // Recorded through the real services: audited, by the doctor.
+      expect(
+        await owner.auditLog.count({
+          where: { action: 'patient_allergy.recorded' },
+        }),
+      ).toBe(await owner.patientAllergy.count());
+      expect(
+        await owner.patientCondition.count({
+          where: { tenant: { slug: { not: DEV_SEED.clinicSlug } } },
+        }),
+      ).toBe(0);
+    });
+
+    it('running again, even after the patients were archived by hand, creates nothing new', async () => {
+      await seedDev(app);
+      const counts = async () => [
+        await owner.patientAllergy.count(),
+        await owner.patientAllergyAssessment.count(),
+        await owner.patientCondition.count(),
+        await owner.patientMedication.count(),
+        await owner.patientHistoryEntry.count(),
+      ];
+      const first = await counts();
+      await owner.patient.updateMany({
+        data: { archivedAt: new Date(), archiveReason: 'test' },
+      });
+      await seedDev(app);
+      expect(await counts()).toEqual(first);
+    });
+  });
 });

@@ -27,6 +27,11 @@ export const TENANT_OWNED_MODELS = [
   'PrescriptionItem',
   'PrescriptionTemplate',
   'PractitionerSignature',
+  'PatientAllergy',
+  'PatientAllergyAssessment',
+  'PatientCondition',
+  'PatientMedication',
+  'PatientHistoryEntry',
 ] as const;
 
 /**

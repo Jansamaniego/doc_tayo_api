@@ -171,6 +171,11 @@ export interface TenantModels {
   readonly prescriptionItem: TenantClient['prescriptionItem'];
   readonly prescriptionTemplate: TenantClient['prescriptionTemplate'];
   readonly practitionerSignature: TenantClient['practitionerSignature'];
+  readonly patientAllergy: TenantClient['patientAllergy'];
+  readonly patientAllergyAssessment: TenantClient['patientAllergyAssessment'];
+  readonly patientCondition: TenantClient['patientCondition'];
+  readonly patientMedication: TenantClient['patientMedication'];
+  readonly patientHistoryEntry: TenantClient['patientHistoryEntry'];
   readonly auditLog: TenantClient['auditLog'];
 }
 
@@ -210,6 +215,11 @@ const pickModels = (client: TenantClient): TenantModels => ({
   prescriptionItem: client.prescriptionItem,
   prescriptionTemplate: client.prescriptionTemplate,
   practitionerSignature: client.practitionerSignature,
+  patientAllergy: client.patientAllergy,
+  patientAllergyAssessment: client.patientAllergyAssessment,
+  patientCondition: client.patientCondition,
+  patientMedication: client.patientMedication,
+  patientHistoryEntry: client.patientHistoryEntry,
   auditLog: client.auditLog,
 });
 
@@ -235,6 +245,11 @@ export class TenantPrismaService implements TenantModels {
   readonly prescriptionItem: TenantClient['prescriptionItem'];
   readonly prescriptionTemplate: TenantClient['prescriptionTemplate'];
   readonly practitionerSignature: TenantClient['practitionerSignature'];
+  readonly patientAllergy: TenantClient['patientAllergy'];
+  readonly patientAllergyAssessment: TenantClient['patientAllergyAssessment'];
+  readonly patientCondition: TenantClient['patientCondition'];
+  readonly patientMedication: TenantClient['patientMedication'];
+  readonly patientHistoryEntry: TenantClient['patientHistoryEntry'];
   readonly auditLog: TenantClient['auditLog'];
 
   private readonly client: TenantClient;
@@ -262,6 +277,11 @@ export class TenantPrismaService implements TenantModels {
     this.prescriptionItem = models.prescriptionItem;
     this.prescriptionTemplate = models.prescriptionTemplate;
     this.practitionerSignature = models.practitionerSignature;
+    this.patientAllergy = models.patientAllergy;
+    this.patientAllergyAssessment = models.patientAllergyAssessment;
+    this.patientCondition = models.patientCondition;
+    this.patientMedication = models.patientMedication;
+    this.patientHistoryEntry = models.patientHistoryEntry;
     this.auditLog = models.auditLog;
   }
 

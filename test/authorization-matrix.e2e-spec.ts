@@ -44,6 +44,31 @@ const EXPECTED: Record<string, string[]> = {
   'PATCH patients/:patientId': ['patients.manage'],
   'POST patients/:patientId/archive': ['patients.manage'],
   'POST patients/:patientId/unarchive': ['patients.manage'],
+  'GET patients/:patientId/clinical-summary': ['encounters.read'],
+  'POST patients/:patientId/allergies': ['encounters.intake'],
+  'POST patients/:patientId/allergies/no-known': ['encounters.intake'],
+  'POST patients/:patientId/allergies/:entryId/inactivate': [
+    'encounters.document',
+  ],
+  'POST patients/:patientId/allergies/:entryId/entered-in-error': [
+    'encounters.document',
+  ],
+  'POST patients/:patientId/conditions': ['encounters.document'],
+  'POST patients/:patientId/conditions/:entryId/resolve': [
+    'encounters.document',
+  ],
+  'POST patients/:patientId/conditions/:entryId/entered-in-error': [
+    'encounters.document',
+  ],
+  'POST patients/:patientId/medications': ['encounters.intake'],
+  'POST patients/:patientId/medications/:entryId/stop': ['encounters.document'],
+  'POST patients/:patientId/medications/:entryId/entered-in-error': [
+    'encounters.document',
+  ],
+  'POST patients/:patientId/history-entries': ['encounters.intake'],
+  'POST patients/:patientId/history-entries/:entryId/entered-in-error': [
+    'encounters.document',
+  ],
   'GET directory': ['directory.read'],
   'POST practitioners': ['practitioners.manage'],
   'GET practitioners/:profileId': ['directory.read'],

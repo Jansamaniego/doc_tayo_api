@@ -32,6 +32,14 @@ import type {
   UpdateServiceDto,
 } from '../modules/service-catalog/dto/service.dto.js';
 import { ServiceCatalogService } from '../modules/service-catalog/services.service.js';
+import { PatientAllergiesService } from '../modules/clinical-summary/allergies/patient-allergies.service.js';
+import { PatientConditionsService } from '../modules/clinical-summary/conditions/patient-conditions.service.js';
+import type { RecordAllergyDto } from '../modules/clinical-summary/dto/allergy.dto.js';
+import type { RecordConditionDto } from '../modules/clinical-summary/dto/condition.dto.js';
+import type { RecordHistoryEntryDto } from '../modules/clinical-summary/dto/history-entry.dto.js';
+import type { RecordMedicationDto } from '../modules/clinical-summary/dto/medication.dto.js';
+import { PatientHistoryEntriesService } from '../modules/clinical-summary/history/patient-history-entries.service.js';
+import { PatientMedicationsService } from '../modules/clinical-summary/medications/patient-medications.service.js';
 import { PatientRecordsService } from '../modules/patients/records/patient-records.service.js';
 import { PatientRegistrationService } from '../modules/patients/registration/patient-registration.service.js';
 import { PractitionerProfilesService } from '../modules/practitioners/profiles/practitioner-profiles.service.js';
@@ -106,7 +114,6 @@ export const DEV_SEED_PATIENTS: {
       birthDate: '1990-05-01',
       phone: '+639181112222',
       email: 'maria.santos@patients.test',
-      allergies: 'Penicillin',
     },
     {
       firstName: 'Maria',
@@ -287,6 +294,139 @@ const officeHours = (branchName: string, weekdays: number[]) =>
     { branchName, weekday, startsAt: '09:00', endsAt: '12:00' },
     { branchName, weekday, startsAt: '13:00', endsAt: '17:00' },
   ]);
+
+/** A patient's clinical summary (plans/04-clinical-history §12), keyed by the sample patient's email. */
+interface SampleClinicalSummary {
+  patientEmail: string;
+  confirmNoKnownAllergies?: boolean;
+  allergies?: RecordAllergyDto[];
+  conditions?: (RecordConditionDto & { resolvedOn?: string })[];
+  medications?: (RecordMedicationDto & {
+    stoppedOn?: string;
+    enteredInErrorReason?: string;
+  })[];
+  history?: RecordHistoryEntryDto[];
+}
+
+/** Sunrise only; Maria Theresa Santos keeps none, to show `not_assessed`. */
+const DEV_SEED_CLINICAL_SUMMARIES: SampleClinicalSummary[] = [
+  {
+    patientEmail: 'pedro.bautista@patients.test',
+    allergies: [
+      {
+        substance: 'Sulfonamides',
+        category: 'medication',
+        reaction: 'Itchy rash',
+        severity: 'moderate',
+        onset: '2005',
+      },
+    ],
+    conditions: [
+      {
+        description: 'Type 2 diabetes mellitus',
+        icd10Code: 'E11.9',
+        onset: '2015',
+      },
+      {
+        description: 'Essential hypertension',
+        icd10Code: 'I10',
+        onset: '2017',
+      },
+      {
+        description: 'Community-acquired pneumonia',
+        icd10Code: 'J18.9',
+        onset: '2021-02',
+        resolvedOn: '2021-03',
+      },
+    ],
+    medications: [
+      {
+        genericName: 'Metformin',
+        strength: '500 mg',
+        instructions: 'One tablet twice a day with meals',
+        startedOn: '2015',
+      },
+      {
+        genericName: 'Losartan',
+        strength: '50 mg',
+        instructions: 'One tablet once a day',
+        startedOn: '2017',
+      },
+      {
+        genericName: 'Amoxicillin',
+        strength: '500 mg',
+        instructions: 'One capsule three times a day',
+        startedOn: '2021-02-10',
+        stoppedOn: '2021-02-17',
+      },
+    ],
+    history: [
+      { category: 'surgery', description: 'Appendectomy', occurredOn: '1998' },
+      {
+        category: 'family',
+        description: 'Type 2 diabetes mellitus',
+        relative: 'Father',
+      },
+      { category: 'social', description: 'Former smoker, quit in 2010' },
+    ],
+  },
+  {
+    patientEmail: 'maria.santos@patients.test',
+    allergies: [
+      {
+        substance: 'Penicillin',
+        category: 'medication',
+        reaction: 'Anaphylaxis',
+        severity: 'severe',
+        onset: '2012',
+      },
+    ],
+    conditions: [
+      { description: 'Asthma', icd10Code: 'J45.909', onset: '2000' },
+    ],
+  },
+  {
+    patientEmail: 'lourdes.navarro@patients.test',
+    conditions: [
+      {
+        description: 'Primary osteoarthritis of both knees',
+        icd10Code: 'M17.0',
+        onset: '2019',
+      },
+      { description: 'Hypothyroidism', icd10Code: 'E03.9', onset: '2016-06' },
+    ],
+    medications: [
+      {
+        genericName: 'Levothyroxine',
+        strength: '50 mcg',
+        instructions: 'One tablet every morning before breakfast',
+        startedOn: '2016-06',
+      },
+      {
+        genericName: 'Celecoxib',
+        strength: '200 mg',
+        instructions: 'One capsule once a day as needed for knee pain',
+        startedOn: '2020',
+      },
+      {
+        genericName: 'Ibuprofen',
+        strength: '400 mg',
+        enteredInErrorReason: 'Recorded for the wrong patient',
+      },
+    ],
+    history: [
+      {
+        category: 'hospitalisation',
+        description: 'Admitted for dengue fever, 4 days',
+        occurredOn: '2019-08',
+      },
+    ],
+  },
+  {
+    patientEmail: 'angela.reyes@patients.test',
+    confirmNoKnownAllergies: true,
+  },
+];
 
 export interface SeedResult {
   /** False when the clinic already existed (nothing duplicated). */
@@ -506,6 +646,12 @@ export async function seedDev(
     tenantId,
     nurseEmail: DEV_SEED.nurseEmail,
     doctorEmail: DEV_SEED.doctorEmail,
+  });
+
+  await ensureSampleClinicalSummaries(app, {
+    tenantId,
+    doctorEmail: DEV_SEED.doctorEmail,
+    summaries: DEV_SEED_CLINICAL_SUMMARIES,
   });
 
   return { created, tenantId };
@@ -1056,6 +1202,100 @@ async function ensureSampleEncounters(
  * archived ones included), as the clinic's owner, inside a request context
  * like an HTTP request would have. Running it again changes nothing.
  */
+/**
+ * Each patient's clinical summary, recorded by the doctor through the real
+ * services (audited). A patient who already has any entry or an allergy
+ * assessment is left alone, so running again (even after the patients were
+ * archived by hand) changes nothing.
+ */
+async function ensureSampleClinicalSummaries(
+  app: INestApplicationContext,
+  {
+    tenantId,
+    doctorEmail,
+    summaries,
+  }: {
+    tenantId: string;
+    doctorEmail: string;
+    summaries: SampleClinicalSummary[];
+  },
+): Promise<void> {
+  const prisma = app.get(PrismaService);
+  const allergies = app.get(PatientAllergiesService);
+  const conditions = app.get(PatientConditionsService);
+  const medications = app.get(PatientMedicationsService);
+  const historyEntries = app.get(PatientHistoryEntriesService);
+  await runAsMember(prisma, { tenantId, email: doctorEmail }, async () => {
+    for (const summary of summaries) {
+      const patient = await prisma.patient.findFirst({
+        where: { tenantId, email: summary.patientEmail, archivedAt: null },
+        select: {
+          id: true,
+          allergyAssessment: { select: { id: true } },
+          _count: {
+            select: {
+              allergies: true,
+              conditions: true,
+              medications: true,
+              historyEntries: true,
+            },
+          },
+        },
+      });
+      const hasAnySummaryData =
+        patient?.allergyAssessment ||
+        Object.values(patient?._count ?? {}).some(
+          (entryCount) => entryCount > 0,
+        );
+      if (!patient || hasAnySummaryData) continue;
+      const patientId = patient.id;
+      if (summary.confirmNoKnownAllergies) {
+        await allergies.confirmNoKnownAllergies(patientId);
+      }
+      for (const dto of summary.allergies ?? []) {
+        await allergies.recordAllergy({ patientId, dto });
+      }
+      for (const { resolvedOn, ...dto } of summary.conditions ?? []) {
+        const condition = await conditions.recordCondition({ patientId, dto });
+        if (resolvedOn) {
+          await conditions.resolveCondition({
+            patientId,
+            entryId: condition.id,
+            dto: { resolvedOn, version: condition.version },
+          });
+        }
+      }
+      for (const {
+        stoppedOn,
+        enteredInErrorReason,
+        ...dto
+      } of summary.medications ?? []) {
+        const medication = await medications.recordMedication({
+          patientId,
+          dto,
+        });
+        if (stoppedOn) {
+          await medications.stopMedication({
+            patientId,
+            entryId: medication.id,
+            dto: { stoppedOn, version: medication.version },
+          });
+        }
+        if (enteredInErrorReason) {
+          await medications.markMedicationEnteredInError({
+            patientId,
+            entryId: medication.id,
+            dto: { reason: enteredInErrorReason, version: medication.version },
+          });
+        }
+      }
+      for (const dto of summary.history ?? []) {
+        await historyEntries.recordHistoryEntry({ patientId, dto });
+      }
+    }
+  });
+}
+
 async function ensureSamplePatients(
   app: INestApplicationContext,
   {

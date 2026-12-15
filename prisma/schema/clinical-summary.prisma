@@ -1,0 +1,204 @@
+// The patient clinical summary (plans/04-clinical-history.md §4, sub-phase
+// 5.4a): allergies, conditions, medications and past, family and social
+// history. Tenant-owned, with composite relations: a row physically cannot
+// point at another clinic's patient or member.
+//
+// Entries are never edited or deleted (ADR-0020): the runtime role may only
+// change the lifecycle columns (column-level grants in the migration). A
+// mistake is marked `entered_in_error` and entered again. Clinical dates are
+// partial: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, as text (checked by the
+// migration and the DTO). The migration also holds what Prisma does not model:
+// the case-insensitive partial unique indexes (one active allergy per
+// substance, one active condition per description).
+
+enum AllergyCategory {
+  medication
+  food
+  environment
+  other
+
+  @@map("allergy_category")
+}
+
+enum AllergySeverity {
+  mild
+  moderate
+  severe
+  unknown
+
+  @@map("allergy_severity")
+}
+
+enum AllergyStatus {
+  active
+  inactive
+  entered_in_error
+
+  @@map("allergy_status")
+}
+
+enum ConditionStatus {
+  active
+  resolved
+  entered_in_error
+
+  @@map("condition_status")
+}
+
+enum MedicationStatus {
+  current
+  stopped
+  entered_in_error
+
+  @@map("medication_status")
+}
+
+enum HistoryCategory {
+  surgery
+  hospitalisation
+  family
+  social
+  other
+
+  @@map("history_category")
+}
+
+enum HistoryEntryStatus {
+  recorded
+  entered_in_error
+
+  @@map("history_entry_status")
+}
+
+model PatientAllergy {
+  id                    String          @id @default(uuid(7)) @db.Uuid
+  tenantId              String          @map("tenant_id") @db.Uuid
+  patientId             String          @map("patient_id") @db.Uuid
+  substance             String
+  category              AllergyCategory
+  reaction              String?
+  severity              AllergySeverity @default(unknown)
+  /// Partial date: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`.
+  onset                 String?
+  notes                 String?
+  status                AllergyStatus   @default(active)
+  statusReason          String?         @map("status_reason")
+  version               Int             @default(1)
+  createdByMembershipId String          @map("created_by_membership_id") @db.Uuid
+  updatedByMembershipId String          @map("updated_by_membership_id") @db.Uuid
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  patient         Patient          @relation(fields: [tenantId, patientId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember TenantMembership @relation("PatientAllergyCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember TenantMembership @relation("PatientAllergyUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, patientId])
+  @@map("patient_allergies")
+}
+
+/// One row per patient, created on first use: the "no known allergies"
+/// confirmation, and the row lock that serialises it with new allergies.
+model PatientAllergyAssessment {
+  id                             String    @id @default(uuid(7)) @db.Uuid
+  tenantId                       String    @map("tenant_id") @db.Uuid
+  patientId                      String    @map("patient_id") @db.Uuid
+  noKnownAllergiesAt             DateTime? @map("no_known_allergies_at") @db.Timestamptz(6)
+  noKnownAllergiesByMembershipId String?   @map("no_known_allergies_by_membership_id") @db.Uuid
+  createdAt                      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant                 Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  patient                Patient           @relation(fields: [tenantId, patientId], references: [tenantId, id], onDelete: Restrict)
+  noKnownAllergiesMember TenantMembership? @relation("PatientAllergyAssessmentConfirmedBy", fields: [tenantId, noKnownAllergiesByMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, patientId])
+  @@map("patient_allergy_assessments")
+}
+
+model PatientCondition {
+  id                    String          @id @default(uuid(7)) @db.Uuid
+  tenantId              String          @map("tenant_id") @db.Uuid
+  patientId             String          @map("patient_id") @db.Uuid
+  description           String
+  icd10Code             String?         @map("icd10_code")
+  onset                 String?
+  notes                 String?
+  status                ConditionStatus @default(active)
+  statusReason          String?         @map("status_reason")
+  resolvedOn            String?         @map("resolved_on")
+  version               Int             @default(1)
+  createdByMembershipId String          @map("created_by_membership_id") @db.Uuid
+  updatedByMembershipId String          @map("updated_by_membership_id") @db.Uuid
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  patient         Patient          @relation(fields: [tenantId, patientId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember TenantMembership @relation("PatientConditionCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember TenantMembership @relation("PatientConditionUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, patientId])
+  @@map("patient_conditions")
+}
+
+model PatientMedication {
+  id                    String           @id @default(uuid(7)) @db.Uuid
+  tenantId              String           @map("tenant_id") @db.Uuid
+  patientId             String           @map("patient_id") @db.Uuid
+  genericName           String           @map("generic_name")
+  brandName             String?          @map("brand_name")
+  strength              String?
+  instructions          String?
+  startedOn             String?          @map("started_on")
+  notes                 String?
+  status                MedicationStatus @default(current)
+  statusReason          String?          @map("status_reason")
+  stoppedOn             String?          @map("stopped_on")
+  version               Int              @default(1)
+  createdByMembershipId String           @map("created_by_membership_id") @db.Uuid
+  updatedByMembershipId String           @map("updated_by_membership_id") @db.Uuid
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  patient         Patient          @relation(fields: [tenantId, patientId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember TenantMembership @relation("PatientMedicationCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember TenantMembership @relation("PatientMedicationUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, patientId])
+  @@map("patient_medications")
+}
+
+/// Surgeries, hospital stays, family and social history. `relative` only for `family`.
+model PatientHistoryEntry {
+  id                    String             @id @default(uuid(7)) @db.Uuid
+  tenantId              String             @map("tenant_id") @db.Uuid
+  patientId             String             @map("patient_id") @db.Uuid
+  category              HistoryCategory
+  description           String
+  relative              String?
+  occurredOn            String?            @map("occurred_on")
+  notes                 String?
+  status                HistoryEntryStatus @default(recorded)
+  statusReason          String?            @map("status_reason")
+  version               Int                @default(1)
+  createdByMembershipId String             @map("created_by_membership_id") @db.Uuid
+  updatedByMembershipId String             @map("updated_by_membership_id") @db.Uuid
+  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  patient         Patient          @relation(fields: [tenantId, patientId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember TenantMembership @relation("PatientHistoryEntryCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember TenantMembership @relation("PatientHistoryEntryUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, patientId])
+  @@map("patient_history_entries")
+}

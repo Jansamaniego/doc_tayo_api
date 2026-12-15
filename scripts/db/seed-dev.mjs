@@ -33,7 +33,7 @@ try {
     `  Both clinics:  ${DEV_SEED.multiClinicEmail}  (clinic admin in ${DEV_SEED.clinicName}, doctor in ${DEV_SEED.secondClinicName}; picks a clinic after signing in)`,
     `  Patients:      ${DEV_SEED_PATIENTS.sunrise.length} in ${DEV_SEED.clinicName} (accents, a child with a guardian, a likely duplicate pair, one archived), ${DEV_SEED_PATIENTS.lakeside.length} in ${DEV_SEED.secondClinicName}`,
     `  Practitioners: ${DEV_SEED.doctorEmail} and, in ${DEV_SEED.secondClinicName}, ${DEV_SEED.multiClinicEmail}, each with a weekly schedule`,
-    `  Also:          services in both clinics, appointments for today and tomorrow, today's consultations (a nurse's draft, a signed and amended one with an issued prescription), ${DEV_SEED.doctorEmail}'s prescription template and sample signature`,
+    `  Also:          services in both clinics, appointments for today and tomorrow, today's consultations (a nurse's draft, a signed and amended one with an issued prescription), ${DEV_SEED.doctorEmail}'s prescription template and sample signature, clinical summaries for four Sunrise patients`,
     `  Password:      ${DEV_SEED.password}`,
     '',
     'These accounts exist only on the database you just seeded.',

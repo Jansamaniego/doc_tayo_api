@@ -19,7 +19,6 @@ const MISSING = '00000000-0000-4000-8000-000000000000';
 /** Every key a patient response carries, and nothing else (no clinical data, no internal ids). */
 const PATIENT_RESPONSE_KEYS = [
   'addressLine',
-  'allergies',
   'archiveReason',
   'archivedAt',
   'birthDate',
@@ -299,10 +298,16 @@ describe('patients (real PostgreSQL)', () => {
         ],
         ['an unknown sex', { sex: 'other' }, 'sex', 'INVALID_VALUE'],
         [
-          'allergies over 2000 characters',
-          { allergies: 'a'.repeat(2001) },
-          'allergies',
+          'notes over 2000 characters',
+          { notes: 'a'.repeat(2001) },
+          'notes',
           'TOO_LONG',
+        ],
+        [
+          'allergies (moved to the clinical summary, plans/04-clinical-history H3)',
+          { allergies: 'Penicillin' },
+          'allergies',
+          'UNKNOWN_FIELD',
         ],
         [
           'a number instead of text',
@@ -553,6 +558,8 @@ describe('patients (real PostgreSQL)', () => {
       'archiveReason',
       'createdByMembershipId',
       'updatedByMembershipId',
+      // Moved to the clinical summary (plans/04-clinical-history H3).
+      'allergies',
     ])('%s cannot be changed through an edit', async (field) => {
       const created = await create(asOwnerA(), juan);
       const res = await patch(asOwnerA(), created.id, {
@@ -881,7 +888,7 @@ describe('patients (real PostgreSQL)', () => {
           firstName: 'Zebulonlogtest',
           lastName: 'Quillfeather',
           phone: '09175550199',
-          allergies: 'penicillin-secret',
+          notes: 'penicillin-secret',
         }).expect(201);
         await search(asOwnerA(), { q: 'Zebulonlogtest Quillfeather' }).expect(
           200,

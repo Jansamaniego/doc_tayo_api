@@ -1618,4 +1618,258 @@ describe('clinical schema foundations (real PostgreSQL)', () => {
       );
     });
   });
+
+  describe('clinical summary (sub-phase 5.4a, plans/04-clinical-history.md §4)', () => {
+    async function clinicWithPatient(slug: string) {
+      const email = `${slug}@example.com`;
+      const clinic = await seedClinic(owner, slug, [
+        { email, roles: ['doctor'] },
+      ]);
+      const membershipId = clinic.members[email]!.membershipId;
+      const patient = await owner.patient.create({
+        data: {
+          tenantId: clinic.tenantId,
+          patientNumber: 'P-000001',
+          firstName: 'A',
+          lastName: 'B',
+          createdByMembershipId: membershipId,
+          updatedByMembershipId: membershipId,
+        },
+      });
+      return { tenantId: clinic.tenantId, membershipId, patientId: patient.id };
+    }
+    type Parts = Awaited<ReturnType<typeof clinicWithPatient>>;
+
+    /** Inserts one entry with raw SQL; `columns` override the valid defaults of its table. */
+    const insertEntry = async (
+      client: PrismaClient,
+      table: string,
+      parts: Parts,
+      columns: Record<string, string | null> = {},
+    ): Promise<string> => {
+      const defaults: Record<string, Record<string, string | null>> = {
+        patient_allergies: {
+          substance: 'Penicillin',
+          category: 'medication',
+          severity: 'severe',
+          status: 'active',
+        },
+        patient_conditions: { description: 'Asthma', status: 'active' },
+        patient_medications: { generic_name: 'Salbutamol', status: 'current' },
+        patient_history_entries: {
+          category: 'surgery',
+          description: 'Appendectomy',
+          status: 'recorded',
+        },
+      };
+      const row: Record<string, string | null> = {
+        tenant_id: parts.tenantId,
+        patient_id: parts.patientId,
+        created_by_membership_id: parts.membershipId,
+        updated_by_membership_id: parts.membershipId,
+        ...defaults[table],
+        ...columns,
+      };
+      const names = Object.keys(row);
+      const inserted = await client.$queryRawUnsafe<{ id: string }[]>(
+        `INSERT INTO ${table} (id, ${names.join(', ')}, updated_at)
+         VALUES (gen_random_uuid(), ${names.map((_, index) => `$${index + 1}`).join(', ')}, now())
+         RETURNING id`,
+        ...Object.values(row),
+      );
+      return inserted[0]!.id;
+    };
+    const TABLES = [
+      'patient_allergies',
+      'patient_conditions',
+      'patient_medications',
+      'patient_history_entries',
+    ];
+
+    it('the five models are in the tenant registry', async () => {
+      const { TENANT_OWNED_MODELS } =
+        await import('../src/prisma/tenant-owned-models.js');
+      expect(TENANT_OWNED_MODELS).toEqual(
+        expect.arrayContaining([
+          'PatientAllergy',
+          'PatientAllergyAssessment',
+          'PatientCondition',
+          'PatientMedication',
+          'PatientHistoryEntry',
+        ]),
+      );
+    });
+
+    it('composite foreign keys refuse another clinic’s patient or author', async () => {
+      const a = await clinicWithPatient('summary-a');
+      const b = await clinicWithPatient('summary-b');
+      for (const table of TABLES) {
+        await expect(
+          insertEntry(owner, table, { ...a, patientId: b.patientId }),
+          table,
+        ).rejects.toThrow(/foreign key|23503/i);
+        await expect(
+          insertEntry(owner, table, { ...a, membershipId: b.membershipId }),
+          table,
+        ).rejects.toThrow(/foreign key|23503/i);
+      }
+      await expect(
+        owner.$executeRawUnsafe(
+          `INSERT INTO patient_allergy_assessments (id, tenant_id, patient_id) VALUES (gen_random_uuid(), $1::uuid, $2::uuid)`,
+          a.tenantId,
+          b.patientId,
+        ),
+      ).rejects.toThrow(/foreign key|23503/i);
+    });
+
+    it('checks refuse impossible entries', async () => {
+      const parts = await clinicWithPatient('summary-checks');
+      const refusals: [string, Record<string, string | null>][] = [
+        ['patient_allergies', { substance: '  ' }],
+        ['patient_allergies', { onset: '2020-13' }],
+        ['patient_allergies', { onset: '1899' }],
+        ['patient_allergies', { onset: '2020-5' }],
+        ['patient_allergies', { status: 'inactive' }],
+        ['patient_allergies', { status_reason: 'Why' }],
+        [
+          'patient_allergies',
+          { status: 'entered_in_error', status_reason: ' ' },
+        ],
+        ['patient_conditions', { icd10_code: 'diabetes' }],
+        ['patient_conditions', { resolved_on: '2020' }],
+        ['patient_conditions', { status: 'resolved', status_reason: 'x' }],
+        ['patient_medications', { generic_name: '' }],
+        ['patient_medications', { stopped_on: '2020' }],
+        ['patient_history_entries', { relative: 'Mother' }],
+        ['patient_history_entries', { description: ' ' }],
+        ['patient_history_entries', { occurred_on: '2020-05-32' }],
+      ];
+      for (const [table, columns] of refusals) {
+        await expect(
+          insertEntry(owner, table, parts, columns),
+          `${table} ${JSON.stringify(columns)}`,
+        ).rejects.toThrow(/check|23514/i);
+      }
+      await insertEntry(owner, 'patient_allergies', parts, {
+        status: 'inactive',
+        status_reason: 'Tolerated',
+        onset: '2020-05-31',
+      });
+      await insertEntry(owner, 'patient_conditions', parts, {
+        status: 'resolved',
+        resolved_on: '2020',
+      });
+      await insertEntry(owner, 'patient_medications', parts, {
+        status: 'stopped',
+        stopped_on: '2021-01',
+      });
+      await insertEntry(owner, 'patient_history_entries', parts, {
+        category: 'family',
+        relative: 'Mother',
+      });
+      await expect(
+        owner.$executeRawUnsafe(
+          `INSERT INTO patient_allergy_assessments (id, tenant_id, patient_id, no_known_allergies_at)
+           VALUES (gen_random_uuid(), $1::uuid, $2::uuid, now())`,
+          parts.tenantId,
+          parts.patientId,
+        ),
+      ).rejects.toThrow(/check|23514/i);
+    });
+
+    it('one active allergy per substance and one active condition per description, ignoring case', async () => {
+      const parts = await clinicWithPatient('summary-unique');
+      await insertEntry(app, 'patient_allergies', parts);
+      await expect(
+        insertEntry(app, 'patient_allergies', parts, {
+          substance: 'PENICILLIN',
+        }),
+      ).rejects.toThrow(/unique|23505/i);
+      await insertEntry(app, 'patient_allergies', parts, {
+        status: 'inactive',
+        status_reason: 'x',
+      });
+      await insertEntry(app, 'patient_conditions', parts);
+      await expect(
+        insertEntry(app, 'patient_conditions', parts, {
+          description: 'asthma',
+        }),
+      ).rejects.toThrow(/unique|23505/i);
+      await insertEntry(app, 'patient_conditions', parts, {
+        status: 'resolved',
+      });
+      // Medications and history have no such rule: the same drug may be taken twice.
+      await insertEntry(app, 'patient_medications', parts);
+      await insertEntry(app, 'patient_medications', parts);
+      await expect(
+        app.$executeRawUnsafe(
+          `INSERT INTO patient_allergy_assessments (id, tenant_id, patient_id) VALUES
+             (gen_random_uuid(), $1::uuid, $2::uuid), (gen_random_uuid(), $1::uuid, $2::uuid)`,
+          parts.tenantId,
+          parts.patientId,
+        ),
+      ).rejects.toThrow(/unique|23505/i);
+    });
+
+    it('the runtime role changes only the lifecycle of an entry, never its content, and never deletes one', async () => {
+      const parts = await clinicWithPatient('summary-grants');
+      const contentColumns: Record<string, string[]> = {
+        patient_allergies: [
+          'substance',
+          'category',
+          'reaction',
+          'severity',
+          'onset',
+          'notes',
+          'patient_id',
+          'created_by_membership_id',
+          'created_at',
+        ],
+        patient_conditions: ['description', 'icd10_code', 'onset', 'notes'],
+        patient_medications: [
+          'generic_name',
+          'brand_name',
+          'strength',
+          'instructions',
+          'started_on',
+          'notes',
+        ],
+        patient_history_entries: [
+          'category',
+          'description',
+          'relative',
+          'occurred_on',
+          'notes',
+        ],
+      };
+      for (const table of TABLES) {
+        await insertEntry(app, table, parts);
+        for (const column of contentColumns[table]!) {
+          const statement = `UPDATE ${table} SET ${column} = ${column}`;
+          await expect(
+            app.$executeRawUnsafe(statement),
+            statement,
+          ).rejects.toThrow(/permission denied|42501/i);
+        }
+        await expect(
+          app.$executeRawUnsafe(`DELETE FROM ${table}`),
+          table,
+        ).rejects.toThrow(/permission denied|42501/i);
+        await app.$executeRawUnsafe(
+          `UPDATE ${table} SET status = 'entered_in_error', status_reason = 'x', version = version + 1,
+             updated_by_membership_id = $1::uuid, updated_at = now()`,
+          parts.membershipId,
+        );
+      }
+      await app.$executeRawUnsafe(
+        `UPDATE patient_conditions SET resolved_on = NULL`,
+      );
+      await app.$executeRawUnsafe(
+        `UPDATE patient_medications SET stopped_on = NULL`,
+      );
+      await expect(
+        app.$executeRawUnsafe(`DELETE FROM patient_allergy_assessments`),
+      ).rejects.toThrow(/permission denied|42501/i);
+    });
+  });
 });

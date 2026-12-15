@@ -50,9 +50,9 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, string> = {
   'appointments.manage': 'Book, move, cancel and check in appointments',
   'encounters.read': 'Read consultations and medical records',
   'encounters.intake':
-    'Start consultations and record complaints and vital signs',
+    'Start consultations, record complaints and vital signs, and record the allergies, medications and history a patient reports',
   'encounters.document':
-    'Write consultation notes, diagnoses and prescriptions',
+    'Write consultation notes, diagnoses and prescriptions, record conditions, and take entries off the clinical summary',
   'encounters.sign': 'Sign, amend and void consultations',
   'reference.read': 'Look up reference data such as ICD-10 codes',
 };

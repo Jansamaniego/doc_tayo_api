@@ -40,6 +40,9 @@ Rules:
 | L-37 | Server-side prescription PDF, and sending a prescription to the patient by email or SMS (today the frontend prints the print document) | Clinics or patients ask for electronic prescriptions; needs a PDF library | plans/04-prescriptions P9, P15 |
 | L-38 | Clinic logo on the prescription header (a tenant-level image; reuse the signature storage) | A clinic asks for branded prescriptions | plans/04-prescriptions P15 |
 | L-39 | Drug catalogue / formulary with autocomplete for prescription items | Doctors ask for faster entry or fewer misspelled generic names | plans/04-prescriptions P15 |
+| L-43 | One-step links from a consultation to the clinical summary: add a diagnosis to the problem list (`patient_conditions.source_encounter_id`, `POST /encounters/:id/diagnoses/:diagnosisId/add-to-problem-list`) and a prescription item to the current medications; nothing added automatically | Doctors find re-typing a diagnosis or a drug into the summary slow | plans/04-clinical-history §9, H1; plans/04-encounters §15 |
+| L-44 | Immunisation records (vaccines given, schedule) in the clinical summary | The first clinics see many children, or a clinician asks for it (plans/04-clinical-history §14 item 4) | plans/04-clinical-history H6 |
+| L-45 | Drug–allergy and drug–drug warnings when prescribing | A coded drug list exists (L-39) | plans/04-clinical-history §3 |
 | L-42 | ICD-10 search by abbreviations and lay terms (`UTI`, "sugar"): the CDC's ICD-10-CM index file (synonyms, "see also") or our own synonym list; and faster multi-word search (common words such as "fracture of femur" take about 0.4 s on the full list) | Doctors report that the search misses what they type, or it is too slow | ADR-0019, plans/04-core-clinic-apis §19 |
 
 ## Security and data

@@ -65,6 +65,8 @@ Every non-2xx response uses one shape:
 
 **Phase 5.3 codes (appointments).** `APPOINTMENT_OVERLAP`: the practitioner already has an appointment that overlaps the requested time (the database refuses it, also when two people book at the same moment); offer another time. `PATIENT_ARCHIVED`: booking or rescheduling for an archived patient; restore the patient first. `NOT_A_PRACTITIONER`: the chosen member has no active practitioner profile or is not an active member. A transition that the appointment's state does not allow is `CONFLICT`.
 
+**Reused by the clinical summary (sub-phase 5.4a, no new code).** `PATIENT_ARCHIVED` also refuses every clinical summary write for an archived patient, there with its own message: "This patient record is archived. Restore it before changing it." `CONFLICT_UNIQUE` answers a second active allergy to the same substance or a second active condition with the same description (any letter case). `CONFLICT` answers a lifecycle change from the wrong status (an entry entered in error never changes again), "no known allergies" while an allergy is active, and a section that already holds 200 entries. `VALIDATION_FAILED` with `OUT_OF_RANGE` on `resolvedOn` / `stoppedOn` when the date is before the start, and on a partial date before 1900 or in the future.
+
 | Code | HTTP | Default message |
 |---|---|---|
 | `APPOINTMENT_OVERLAP` | 409 | The doctor already has an appointment at that time. Please choose another time. |

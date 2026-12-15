@@ -155,7 +155,7 @@ describe('Request id and logging (e2e)', () => {
             firstName: 'PHI500FirstMarker',
             lastName: 'PHI500LastMarker',
             phone: '09175550123',
-            allergies: 'PHI500AllergyMarker',
+            notes: 'PHI500NotesMarker',
           });
       } finally {
         capture.restore();

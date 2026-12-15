@@ -4900,6 +4900,1289 @@
         ]
       }
     },
+    "/api/v1/patients/{patientId}/clinical-summary": {
+      "get": {
+        "description": "Allergies (with the allergy state), conditions, medications and past, family and social history in one answer, not paginated. Entries marked entered in error only with `includeEnteredInError=true`. Also for an archived patient. Every read is logged; if it cannot be logged the read fails.",
+        "operationId": "ClinicalSummaryController_get_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeEnteredInError",
+            "required": false,
+            "in": "query",
+            "description": "Also list entries marked entered in error (hidden by default).",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClinicalSummaryEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's patient).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when the read could not be logged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A patient's clinical summary",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/allergies": {
+      "post": {
+        "description": "Ends any \"no known allergies\" confirmation. A nurse may record one.",
+        "operationId": "AllergiesController_record_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional unique value (a UUID is ideal, 1 to 255 printable ASCII characters). Send the same key when retrying this request after a timeout or a double tap: it is carried out once and the first answer is repeated for 24 hours. The same key with a different body is refused (422 IDEMPOTENCY_KEY_REUSED); while the first request is still running a retry is refused (409 IDEMPOTENCY_KEY_IN_USE, see Retry-After). Only successful requests are remembered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordAllergyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllergyEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's patient).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the section already holds 200 entries. CONFLICT_UNIQUE when an active allergy to the same substance (any letter case) exists.\n\nIDEMPOTENCY_KEY_IN_USE: the first request with this key is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_REUSED: this key was already used with a different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Record an allergy",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/allergies/no-known": {
+      "post": {
+        "description": "A clinician asked and the patient has none. Refused while an allergy is active. Confirming again moves the time.",
+        "operationId": "AllergiesController_confirmNoKnown_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllergyStateEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's patient).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT while an allergy is active.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirm the patient has no known allergies",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/allergies/{entryId}/inactivate": {
+      "post": {
+        "description": "For an allergy that no longer applies; the reason is kept.",
+        "operationId": "AllergiesController_inactivate_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeWithReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllergyEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: no such patient, or the entry belongs to another patient or clinic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the entry is not in a status this change starts from (an entry entered in error never changes again); VERSION_CONFLICT when someone saved first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Take an allergy off the active list",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/allergies/{entryId}/entered-in-error": {
+      "post": {
+        "description": "Entries are never edited or deleted: mark the mistake and enter it again.",
+        "operationId": "AllergiesController_markEnteredInError_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeWithReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllergyEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: no such patient, or the entry belongs to another patient or clinic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the entry is not in a status this change starts from (an entry entered in error never changes again); VERSION_CONFLICT when someone saved first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mark an allergy entered in error",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/conditions": {
+      "post": {
+        "description": "A doctor only. A condition that returns is a new entry.",
+        "operationId": "ConditionsController_record_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional unique value (a UUID is ideal, 1 to 255 printable ASCII characters). Send the same key when retrying this request after a timeout or a double tap: it is carried out once and the first answer is repeated for 24 hours. The same key with a different body is refused (422 IDEMPOTENCY_KEY_REUSED); while the first request is still running a retry is refused (409 IDEMPOTENCY_KEY_IN_USE, see Retry-After). Only successful requests are remembered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordConditionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConditionEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's patient).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the section already holds 200 entries. CONFLICT_UNIQUE when an active condition with the same description (any letter case) exists.\n\nIDEMPOTENCY_KEY_IN_USE: the first request with this key is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_REUSED: this key was already used with a different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Add a condition to the problem list",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/conditions/{entryId}/resolve": {
+      "post": {
+        "description": "`resolvedOn` is optional and may not be before the onset (compared at the coarser precision: `2020` is not before `2020-05`); otherwise 400 OUT_OF_RANGE.",
+        "operationId": "ConditionsController_resolve_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveConditionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConditionEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: no such patient, or the entry belongs to another patient or clinic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the entry is not in a status this change starts from (an entry entered in error never changes again); VERSION_CONFLICT when someone saved first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mark a condition resolved",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/conditions/{entryId}/entered-in-error": {
+      "post": {
+        "description": "Entries are never edited or deleted: mark the mistake and enter it again.",
+        "operationId": "ConditionsController_markEnteredInError_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeWithReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConditionEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: no such patient, or the entry belongs to another patient or clinic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the entry is not in a status this change starts from (an entry entered in error never changes again); VERSION_CONFLICT when someone saved first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mark a condition entered in error",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/medications": {
+      "post": {
+        "description": "Including what another doctor prescribed. A nurse may record one. The same drug may be listed twice (two strengths).",
+        "operationId": "MedicationsController_record_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional unique value (a UUID is ideal, 1 to 255 printable ASCII characters). Send the same key when retrying this request after a timeout or a double tap: it is carried out once and the first answer is repeated for 24 hours. The same key with a different body is refused (422 IDEMPOTENCY_KEY_REUSED); while the first request is still running a retry is refused (409 IDEMPOTENCY_KEY_IN_USE, see Retry-After). Only successful requests are remembered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordMedicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicationEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's patient).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the section already holds 200 entries.\n\nIDEMPOTENCY_KEY_IN_USE: the first request with this key is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_REUSED: this key was already used with a different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Record a medication the patient takes",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/medications/{entryId}/stop": {
+      "post": {
+        "description": "`stoppedOn` is optional and may not be before `startedOn` (compared at the coarser precision); otherwise 400 OUT_OF_RANGE.",
+        "operationId": "MedicationsController_stop_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopMedicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicationEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: no such patient, or the entry belongs to another patient or clinic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the entry is not in a status this change starts from (an entry entered in error never changes again); VERSION_CONFLICT when someone saved first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mark a medication stopped",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/medications/{entryId}/entered-in-error": {
+      "post": {
+        "description": "Entries are never edited or deleted: mark the mistake and enter it again.",
+        "operationId": "MedicationsController_markEnteredInError_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeWithReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MedicationEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: no such patient, or the entry belongs to another patient or clinic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the entry is not in a status this change starts from (an entry entered in error never changes again); VERSION_CONFLICT when someone saved first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mark a medication entered in error",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/history-entries": {
+      "post": {
+        "description": "Surgeries, hospital stays, family and social history, including what happened before the patient came to this clinic. `relative` only for family history. A nurse may record one.",
+        "operationId": "HistoryEntriesController_record_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional unique value (a UUID is ideal, 1 to 255 printable ASCII characters). Send the same key when retrying this request after a timeout or a double tap: it is carried out once and the first answer is repeated for 24 hours. The same key with a different body is refused (422 IDEMPOTENCY_KEY_REUSED); while the first request is still running a retry is refused (409 IDEMPOTENCY_KEY_IN_USE, see Retry-After). Only successful requests are remembered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordHistoryEntryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryEntryEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's patient).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the section already holds 200 entries.\n\nIDEMPOTENCY_KEY_IN_USE: the first request with this key is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_REUSED: this key was already used with a different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Record past, family or social history",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patients/{patientId}/history-entries/{entryId}/entered-in-error": {
+      "post": {
+        "description": "Entries are never edited or deleted: mark the mistake and enter it again.",
+        "operationId": "HistoryEntriesController_markEnteredInError_v1",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeWithReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryEntryEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (the clinical summary is for clinical roles only), TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: no such patient, or the entry belongs to another patient or clinic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PATIENT_ARCHIVED; CONFLICT when the entry is not in a status this change starts from (an entry entered in error never changes again); VERSION_CONFLICT when someone saved first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mark a history entry entered in error",
+        "tags": [
+          "clinical summary"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/icd10-codes": {
       "get": {
         "description": "The ICD-10-CM list (the US clinical modification of ICD-10), for the diagnosis box. Up to 20 matches; an empty list when nothing matches or no list is loaded.",
@@ -7518,10 +8801,6 @@
             "type": "string",
             "nullable": true
           },
-          "allergies": {
-            "type": "string",
-            "nullable": true
-          },
           "notes": {
             "type": "string",
             "nullable": true
@@ -7564,7 +8843,6 @@
           "province",
           "guardianName",
           "guardianPhone",
-          "allergies",
           "notes",
           "archivedAt",
           "archiveReason",
@@ -7700,11 +8978,6 @@
             "type": "string",
             "nullable": true
           },
-          "allergies": {
-            "type": "string",
-            "nullable": true,
-            "maxLength": 2000
-          },
           "notes": {
             "type": "string",
             "nullable": true,
@@ -7799,11 +9072,6 @@
           "guardianPhone": {
             "type": "string",
             "nullable": true
-          },
-          "allergies": {
-            "type": "string",
-            "nullable": true,
-            "maxLength": 2000
           },
           "notes": {
             "type": "string",
@@ -9997,6 +11265,714 @@
         "required": [
           "data",
           "meta"
+        ]
+      },
+      "RecordedByResponse": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "membershipId",
+          "fullName"
+        ]
+      },
+      "AllergyResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "statusReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why it was taken off the list or marked entered in error; null otherwise."
+          },
+          "version": {
+            "type": "number",
+            "description": "Send it back with a status change (optimistic locking)."
+          },
+          "recordedBy": {
+            "$ref": "#/components/schemas/RecordedByResponse"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "substance": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "medication",
+              "food",
+              "environment",
+              "other"
+            ]
+          },
+          "reaction": {
+            "type": "string",
+            "nullable": true
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "severe",
+              "moderate",
+              "mild",
+              "unknown"
+            ]
+          },
+          "onset": {
+            "type": "string",
+            "nullable": true,
+            "example": "2015"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "entered_in_error"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "statusReason",
+          "version",
+          "recordedBy",
+          "createdAt",
+          "updatedAt",
+          "substance",
+          "category",
+          "reaction",
+          "severity",
+          "onset",
+          "notes",
+          "status"
+        ]
+      },
+      "ConditionResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "statusReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why it was taken off the list or marked entered in error; null otherwise."
+          },
+          "version": {
+            "type": "number",
+            "description": "Send it back with a status change (optimistic locking)."
+          },
+          "recordedBy": {
+            "$ref": "#/components/schemas/RecordedByResponse"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "icd10Code": {
+            "type": "string",
+            "nullable": true,
+            "example": "E11.9"
+          },
+          "onset": {
+            "type": "string",
+            "nullable": true,
+            "example": "2018-03"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "resolved",
+              "entered_in_error"
+            ]
+          },
+          "resolvedOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2025-06"
+          }
+        },
+        "required": [
+          "id",
+          "statusReason",
+          "version",
+          "recordedBy",
+          "createdAt",
+          "updatedAt",
+          "description",
+          "icd10Code",
+          "onset",
+          "notes",
+          "status",
+          "resolvedOn"
+        ]
+      },
+      "MedicationResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "statusReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why it was taken off the list or marked entered in error; null otherwise."
+          },
+          "version": {
+            "type": "number",
+            "description": "Send it back with a status change (optimistic locking)."
+          },
+          "recordedBy": {
+            "$ref": "#/components/schemas/RecordedByResponse"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "genericName": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string",
+            "nullable": true
+          },
+          "strength": {
+            "type": "string",
+            "nullable": true
+          },
+          "instructions": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2018-04"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "current",
+              "stopped",
+              "entered_in_error"
+            ]
+          },
+          "stoppedOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2025-06-30"
+          }
+        },
+        "required": [
+          "id",
+          "statusReason",
+          "version",
+          "recordedBy",
+          "createdAt",
+          "updatedAt",
+          "genericName",
+          "brandName",
+          "strength",
+          "instructions",
+          "startedOn",
+          "notes",
+          "status",
+          "stoppedOn"
+        ]
+      },
+      "HistoryEntryResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "statusReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why it was taken off the list or marked entered in error; null otherwise."
+          },
+          "version": {
+            "type": "number",
+            "description": "Send it back with a status change (optimistic locking)."
+          },
+          "recordedBy": {
+            "$ref": "#/components/schemas/RecordedByResponse"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "surgery",
+              "hospitalisation",
+              "family",
+              "social",
+              "other"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "relative": {
+            "type": "string",
+            "nullable": true,
+            "description": "Family history only."
+          },
+          "occurredOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2009-07-14"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "recorded",
+              "entered_in_error"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "statusReason",
+          "version",
+          "recordedBy",
+          "createdAt",
+          "updatedAt",
+          "category",
+          "description",
+          "relative",
+          "occurredOn",
+          "notes",
+          "status"
+        ]
+      },
+      "ClinicalSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "patientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "allergyState": {
+            "type": "string",
+            "enum": [
+              "has_allergies",
+              "no_known_allergies",
+              "not_assessed"
+            ],
+            "description": "`not_assessed` until a clinician records an allergy or confirms there is none: an empty list is not \"no allergies\"."
+          },
+          "noKnownAllergiesAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "allergies": {
+            "description": "Active first, most severe first, then newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AllergyResponse"
+            }
+          },
+          "conditions": {
+            "description": "Active first, then resolved; newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConditionResponse"
+            }
+          },
+          "medications": {
+            "description": "Current first, then stopped; newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MedicationResponse"
+            }
+          },
+          "history": {
+            "description": "By category (surgery, hospitalisation, family, social, other), then by date, newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntryResponse"
+            }
+          }
+        },
+        "required": [
+          "patientId",
+          "allergyState",
+          "noKnownAllergiesAt",
+          "allergies",
+          "conditions",
+          "medications",
+          "history"
+        ]
+      },
+      "ClinicalSummaryEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ClinicalSummaryResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "RecordAllergyDto": {
+        "type": "object",
+        "properties": {
+          "substance": {
+            "type": "string",
+            "maxLength": 200,
+            "example": "Penicillin"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "medication",
+              "food",
+              "environment",
+              "other"
+            ]
+          },
+          "reaction": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "example": "Hives and swelling of the lips"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "severe",
+              "moderate",
+              "mild",
+              "unknown"
+            ],
+            "default": "unknown"
+          },
+          "onset": {
+            "type": "string",
+            "nullable": true,
+            "example": "2015",
+            "description": "`YYYY`, `YYYY-MM` or `YYYY-MM-DD`: patients often remember only a year. From 1900, not in the future."
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "substance",
+          "category"
+        ]
+      },
+      "AllergyEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AllergyResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "AllergyStateResponse": {
+        "type": "object",
+        "properties": {
+          "patientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "allergyState": {
+            "type": "string",
+            "enum": [
+              "has_allergies",
+              "no_known_allergies",
+              "not_assessed"
+            ],
+            "description": "`not_assessed` until a clinician records an allergy or confirms there is none: an empty list is not \"no allergies\"."
+          },
+          "noKnownAllergiesAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "patientId",
+          "allergyState",
+          "noKnownAllergiesAt"
+        ]
+      },
+      "AllergyStateEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AllergyStateResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "ChangeWithReasonDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "minimum": 1,
+            "description": "The version you read. A stale one is 409 VERSION_CONFLICT."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Entered for the wrong patient"
+          }
+        },
+        "required": [
+          "version",
+          "reason"
+        ]
+      },
+      "RecordConditionDto": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Type 2 diabetes mellitus"
+          },
+          "icd10Code": {
+            "type": "string",
+            "nullable": true,
+            "example": "E11.9",
+            "description": "Optional. Checked for format only, as on diagnoses (pick one with `GET /icd10-codes`). Stored in capitals."
+          },
+          "onset": {
+            "type": "string",
+            "nullable": true,
+            "example": "2018-03",
+            "description": "`YYYY`, `YYYY-MM` or `YYYY-MM-DD`: patients often remember only a year. From 1900, not in the future."
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "description"
+        ]
+      },
+      "ConditionEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConditionResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "ResolveConditionDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "minimum": 1,
+            "description": "The version you read. A stale one is 409 VERSION_CONFLICT."
+          },
+          "resolvedOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2025-06",
+            "description": "`YYYY`, `YYYY-MM` or `YYYY-MM-DD`: patients often remember only a year. From 1900, not in the future."
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "RecordMedicationDto": {
+        "type": "object",
+        "properties": {
+          "genericName": {
+            "type": "string",
+            "maxLength": 200,
+            "example": "Metformin"
+          },
+          "brandName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "example": "Glucophage"
+          },
+          "strength": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 50,
+            "example": "500 mg"
+          },
+          "instructions": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "example": "One tablet twice a day with meals"
+          },
+          "startedOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2018-04",
+            "description": "`YYYY`, `YYYY-MM` or `YYYY-MM-DD`: patients often remember only a year. From 1900, not in the future."
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "genericName"
+        ]
+      },
+      "MedicationEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MedicationResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "StopMedicationDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "minimum": 1,
+            "description": "The version you read. A stale one is 409 VERSION_CONFLICT."
+          },
+          "stoppedOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2025-06-30",
+            "description": "`YYYY`, `YYYY-MM` or `YYYY-MM-DD`: patients often remember only a year. From 1900, not in the future."
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "RecordHistoryEntryDto": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "surgery",
+              "hospitalisation",
+              "family",
+              "social",
+              "other"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Appendectomy"
+          },
+          "relative": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 100,
+            "example": "Mother"
+          },
+          "occurredOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2009-07-14",
+            "description": "`YYYY`, `YYYY-MM` or `YYYY-MM-DD`: patients often remember only a year. From 1900, not in the future."
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "category",
+          "description"
+        ]
+      },
+      "HistoryEntryEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HistoryEntryResponse"
+          }
+        },
+        "required": [
+          "data"
         ]
       },
       "Icd10CodeResponse": {
