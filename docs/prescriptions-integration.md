@@ -1,4 +1,4 @@
-# Prescriptions: frontend integration guide (backend sub-phases 5.5a to 5.5c, and 5.5d-1 to 5.5d-3)
+# Prescriptions: frontend integration guide (backend sub-phases 5.5a to 5.5c; sharing, 5.5d, in its own guide)
 
 For the people (or AI agent) building the DocTayo web app's prescription screens. Read [frontend-integration.md](frontend-integration.md) first for sign-in, tokens, clinic selection, errors and conventions, the "Rules that apply to every clinical request" in [clinical-integration.md](clinical-integration.md), and the consultation rules in [consultations-integration.md](consultations-integration.md) (a prescription lives inside a consultation, so its `version`, autosave and sign rules apply). **The exact request and response shapes are in [openapi.json](openapi.json)** (tags `encounters` and `practitioners`): regenerate the client types from it. This guide covers what that file cannot say: which call each screen makes, the rules behind each answer, and what to show for each error. Paths below leave out the `/api/v1` prefix.
 
@@ -9,9 +9,9 @@ Background: [plans/04-prescriptions.md](../plans/04-prescriptions.md), [plans/04
 | [A. Writing the prescription](#a-writing-the-prescription) | The prescription editor inside the doctor's note | `PUT`/`DELETE /encounters/:encounterId/prescription` |
 | [B. Signing issues it](#b-signing-issues-it) | The existing sign button, two new errors | `POST /encounters/:encounterId/sign` |
 | [C. Printing](#c-printing) | "Print" on a prescription, draft or signed | `GET /encounters/:encounterId/prescription/print` |
-| [C2. Sharing as a PDF](#c2-sharing-as-a-pdf) | "Share" (Messenger, Viber, email and any other app on the device) and "Download PDF" on a signed prescription | `GET /encounters/:encounterId/prescription/pdf` |
-| [C3. Email to the patient](#c3-email-to-the-patient) | "Email to patient" on a signed prescription, sent by the clinic with the PDF attached | `POST /encounters/:encounterId/prescription/email` |
-| [C4. Share links and the verification page](#c4-share-links-and-the-verification-page) | "Copy link" on a signed prescription; the public `/rx/:token` page a patient or pharmacy opens | `POST`/`GET`/`DELETE /encounters/:encounterId/prescription/share-link`, `GET /public/prescriptions/:token`, `…/pdf` |
+| [C2. Sharing as a PDF](prescription-sharing-integration.md#a-the-pdf-share-and-download) (in the sharing guide) | "Share" (Messenger, Viber, email and any other app on the device) and "Download PDF" on a signed prescription | `GET /encounters/:encounterId/prescription/pdf` |
+| [C3. Email to the patient](prescription-sharing-integration.md#b-email-to-the-patient) (in the sharing guide) | "Email to patient" on a signed prescription, sent by the clinic with the PDF attached | `POST /encounters/:encounterId/prescription/email` |
+| [C4. Share links and the verification page](prescription-sharing-integration.md#c-the-share-link) (in the sharing guide) | "Copy link" on a signed prescription; the public `/rx/:token` page a patient or pharmacy opens | `POST`/`GET`/`DELETE /encounters/:encounterId/prescription/share-link`, `GET /public/prescriptions/:token`, `…/pdf` |
 | [D. The doctor's template](#d-the-doctors-template) | A doctor's prescription settings with a live specimen; the branch phone | `GET`/`PUT /practitioners/:profileId/prescription-template`, `…/preview?branchId=`, `PATCH /branches/:branchId` |
 | [E. The doctor's signature](#e-the-doctors-signature) | "My signature" (draw or upload); removing a departed doctor's | `GET`/`PUT`/`DELETE /practitioners/:profileId/signature` |
 | [F. Errors](#f-errors) | Every screen above | |
@@ -21,7 +21,7 @@ Background: [plans/04-prescriptions.md](../plans/04-prescriptions.md), [plans/04
 
 Checked in `doc-tayo-web` at commit `2796382` (2026-12-17). Re-check before relying on it:
 
-- `docs/openapi.json` was the same file as the backend's, and `src/api/schema.d.ts` has the six prescription paths of 5.5a to 5.5c. **The PDF, email and share-link routes (5.5d-1 to 5.5d-3, 2026-12-17) came after**: run `npm run api:sync` to get them, the codes `PRESCRIPTION_NOT_ISSUED` and `PATIENT_EMAIL_MISSING`, and the print document's new `verificationUrl`. The status line at the top of the web app's `plans/10-consultations.md` still says the copy "has not been synced"; that is out of date.
+- `docs/openapi.json` was the same file as the backend's, and `src/api/schema.d.ts` has the six prescription paths of 5.5a to 5.5c. (Since then the web app has synced the sharing routes of 5.5d and built 10.13 to 10.17 in uncommitted work; see [prescription-sharing-integration.md](prescription-sharing-integration.md#what-the-web-app-already-has).)
 - `src/api/error-messages.ts` already has messages for `NOT_PROFILE_OWNER`, `SIGNATURE_MISSING` and `PRESCRIBER_DETAILS_MISSING`.
 - The practitioner form (`src/features/practitioners/form/PractitionerFields.tsx`) already edits `prcLicenseNumber`, which signing a prescription needs.
 - The clinic profile edits the clinic's `contactPhone`. **No branch form edits the branch's `contactPhone`** (it was found only in a spec), so the branch phone of part D is new work.
@@ -113,60 +113,15 @@ Do not keep the answer (it holds patient data and possibly the signature image):
 
 ## C2. Sharing as a PDF
 
-`GET /encounters/:encounterId/prescription/pdf` (`encounters.read`) answers the **issued** prescription as a PDF file (`application/pdf`), laid out like part C on its `paperSize`, with the stored signature when it was issued with one. `Content-Disposition` names it `RX-000123.pdf`. Like printing, **every download is logged** and fails with `500` (no PDF) when the log cannot be written; it is `Cache-Control: no-store`. A four-item prescription is about 20 KB.
-
-- **Signed consultations only.** A draft is `409 PRESCRIPTION_NOT_ISSUED`: hide Share and Download until the consultation is signed (print the draft from part C, marked). Voided: `409 CONFLICT`; no prescription: `404`.
-- **Share through the device's share sheet** (Web Share API): the operating system offers every installed app (Messenger, Viber, Gmail and other mail apps, WhatsApp, Telegram, SMS, Nearby Share, AirDrop) and the user picks the app and the contact. The API sends nothing to any platform.
-
-  ```ts
-  // On tapping "Share" (a user gesture is required; HTTPS only)
-  const pdfBlob = await apiFetchBlob(`/encounters/${encounterId}/prescription/pdf`);
-  const pdfFile = new File([pdfBlob], `${prescriptionNumber}.pdf`, { type: 'application/pdf' });
-  if (navigator.canShare?.({ files: [pdfFile] })) {
-    await navigator.share({ files: [pdfFile], title: `Prescription ${prescriptionNumber}` });
-  } else {
-    // Desktop Firefox, Linux browsers: download it instead
-    downloadBlob(pdfBlob, `${prescriptionNumber}.pdf`);
-  }
-  ```
-
-  - Some browsers drop the user gesture after a slow `await`: fetch the PDF when the share menu opens (or on hover/press), then call `navigator.share` straight from the tap.
-  - `navigator.share` rejects with `AbortError` when the user closes the sheet: not an error to show.
-  - Files can be shared from Chrome and Edge on Android and Windows and from Safari on iOS and macOS; always test with `navigator.canShare`. Which apps accept a PDF from the sheet (Messenger on iOS especially) is **not yet confirmed on real devices**.
-- **Download PDF:** the same call, saved with the file name from `Content-Disposition`.
-- **Never keep the PDF:** no storage; revoke any object URL after use.
-- Show "Check the recipient before sending" near Share: a prescription is health data, and once shared it is outside the clinic's control.
-- Where files cannot be shared (desktop Firefox, Linux), "Email to patient" (part C3) is the other way to get it to the patient.
-- Where the target app will not take a file, share the link of part C4 as text instead.
+Moved to **[prescription-sharing-integration.md](prescription-sharing-integration.md#a-the-pdf-share-and-download)**, part A: the PDF of an issued prescription, the device's share sheet (Messenger, Viber, email, any app) and the download fallback.
 
 ## C3. Email to the patient
 
-`POST /encounters/:encounterId/prescription/email` (`encounters.read`) with `{ to?, message? }` has the **clinic** email the issued prescription, the PDF of part C2 attached. It works on any device and does not need the staff member's own email app.
-
-- **`to`:** leave it out to send to the patient's email (`GET /patients/:patientId` → `email`). Another address (a parent or carer) is allowed. Prefill the field with the patient's email so the user sees where it goes, and let them change it. It is stored lower-case: the answer's `to` is the address used.
-- **`message`:** optional, at most 500 characters, shown above the standard text ("Please take the first dose tonight").
-- **Answer:** `202 { data: { queuedAt, to } }`. The email is **queued**, then sent within a few seconds; "Sent to juana@example.com" is the right message. There is no delivery status to poll.
-- **Always send an `Idempotency-Key`** (a new UUID per tap on Send, reused on a retry after a timeout): without one, a retry sends a second email.
-- **What the patient gets:** from the platform's address with the clinic's name shown (for example "Samaniego Clinic"), replies go to the clinic's email when the clinic had one when the prescription was issued, subject "Your prescription from {clinic} ({RX-000123})". The text names the clinic, the doctor, the date and the number, **never a medicine** (it shows on lock screens); the medicines are only in the attached `RX-000123.pdf`.
-- **Logged** as `encounter.prescription_emailed` together with the queued email: when the log cannot be written nothing is queued (`500`).
-- **Errors:** no `to` and the patient has no email → `422 PATIENT_EMAIL_MISSING` (ask for an address, or offer to add one to the patient); a bad address or a long message → `400 VALIDATION_FAILED` on `to` or `message`; a draft → `409 PRESCRIPTION_NOT_ISSUED`; voided → `409 CONFLICT`; no prescription → `404`.
-- **At most 20 emails per user every hour** (`429 RATE_LIMITED`, wait `Retry-After` seconds).
-- Show "Check the address before sending", as for Share.
+Moved to **[prescription-sharing-integration.md](prescription-sharing-integration.md#b-email-to-the-patient)**, part B.
 
 ## C4. Share links and the verification page
 
-A link that opens the issued prescription **without signing in**, for 30 days. It fits any chat or SMS as plain text, and while it is active the PDF and the print document carry a "Scan to verify" QR that opens it, so a pharmacy can check a paper against what the clinic issued.
-
-- **Create or get:** `POST /encounters/:encounterId/prescription/share-link` → `201 { data: { url, createdAt, expiresAt } }`. It answers the **active link** when there is one (same URL), so it is safe to call each time the user taps "Copy link". A new link is made only when there is none, or the last one expired or was revoked.
-- **Read:** `GET …/share-link` → the active link or `{ data: null }`. **Revoke:** `DELETE …/share-link` → `{ data: null }`; the link stops opening at once and the QR leaves the PDF and print document; `404` when there is no active link.
-- Signed consultations only (`409 PRESCRIPTION_NOT_ISSUED` for a draft, `409 CONFLICT` for a voided draft, `404` without a prescription). Creating and revoking are logged.
-- **Sharing it:** `navigator.share({ url, title: 'Prescription RX-…' })` where available, otherwise copy it to the clipboard. Show the expiry date and a "Revoke" action next to it. The URL is a secret: never put it in logs, analytics or error reports.
-- **The QR when printing in the browser** (part C): the print document has `verificationUrl` (the active link, or `null`). Draw a QR of it in the footer with "Scan to verify" when it is set, as the PDF does. The PDF (part C2) already includes it.
-- **The public page** `/rx/:token` in the web app (`url` is `{APP_PUBLIC_URL}/rx/{token}`): read `token` from the path and call, **without** an access token:
-  - `GET /public/prescriptions/:token` → `{ data: { status: 'valid', expiresAt, prescription } }`, `prescription` being the print document of part C. Show a "Verified: issued by {clinic}" banner, the prescription (the part C layout), the expiry date and a "Download PDF" button.
-  - `GET /public/prescriptions/:token/pdf` → the PDF.
-  - Every refusal (unknown, mistyped, expired, revoked, clinic not active) is **the same `404`**: show one message, "This link is not valid. Ask the clinic for a new one." `429 RATE_LIMITED` after 30 requests a minute from one address.
-  - The page must load **no third-party script** (analytics, fonts from a CDN, chat widgets): the token is in its URL. Send `Referrer-Policy: no-referrer` and keep the page out of search engines (`<meta name="robots" content="noindex">`); the API's answers are already `no-store`, `noindex` and `no-referrer`.
+Moved to **[prescription-sharing-integration.md](prescription-sharing-integration.md#c-the-share-link)**, parts C to E: the share link, the QR on the browser printout from the print document's `verificationUrl`, and the public `/rx/:token` page.
 
 ## D. The doctor's template
 
@@ -234,11 +189,9 @@ A proposal only: **the frontend team decides the order, the split, the numbering
 | P3. Printing | Part C: a print view with a print stylesheet per `paperSize`; the draft mark; the three signature areas | P1 | The seeded `RX-000001` prints with the embedded signature, a draft prints marked |
 | P4. Template settings | Part D: the doctor's own settings and the admin's view on the practitioner page; the specimen preview (it reuses the P3 layout); the `hasActiveSignature` warning; the branch phone on the branch form | P3 for the specimen | A saved header line appears on the specimen and on the next signed prescription |
 | P5. Signature | Part E: draw or upload, password again, replace, remove; the admin's remove on the practitioner page | P4 for the warning | A doctor stores a signature, signs, and it prints `embedded` |
-| P6. Share and download | Part C2: "Share" through the share sheet, "Download PDF", the download fallback | P1 (a signed prescription to show the buttons on) | On a phone, the seeded `RX-000001` opens the share sheet and reaches Messenger or Viber as a PDF |
-| P7. Email to patient | Part C3: a dialog with the address prefilled from the patient, an optional message, `Idempotency-Key`, the `422` and `429` cases | P1 | With the API's `MAIL_TRANSPORT=file`, emailing `RX-000001` writes an email with the PDF attached under `var/mail` |
-| P8. Share links and verification | Part C4: "Copy link" with its expiry and "Revoke"; the QR in the browser print view from `verificationUrl`; the public `/rx/:token` page with the verified banner, the prescription and Download PDF | P3 for the layout the public page reuses | The seeded link (printed by `npm run db:seed:dev`) opens `/rx/…` without signing in, and scanning the QR on the seeded PDF opens the same page |
+| P6 to P8. Sharing | The PDF and share sheet, email, share links, the QR and the public page | P1, P3 | Planned in [prescription-sharing-integration.md](prescription-sharing-integration.md#g-suggested-phases), part G (steps S1 to S5) |
 
-Possible changes of order: P6 right after P1 (it needs no layout of its own, so it is the quickest way to get a prescription to a patient); P5 before P4 when `SIGNATURE_MISSING` blocks testing (the seeded doctor already has a signature, so it should not); P2 folded into P1; the branch phone moved out of P4 to the branch screens.
+Possible changes of order: P5 before P4 when `SIGNATURE_MISSING` blocks testing (the seeded doctor already has a signature, so it should not); P2 folded into P1; the branch phone moved out of P4 to the branch screens.
 
 **Decisions for the frontend to make** (no backend change needed for any of them):
 
