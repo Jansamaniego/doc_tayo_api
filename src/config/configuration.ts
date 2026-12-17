@@ -17,6 +17,10 @@ export const swaggerConfig = registerAs('swagger', () => read().swagger);
 export const observeConfig = registerAs('observe', () => read().observe);
 export const authConfig = registerAs('auth', () => read().auth);
 export const mailConfig = registerAs('mail', () => read().mail);
+export const prescriptionSharingConfig = registerAs(
+  'prescriptionSharing',
+  () => read().prescriptionSharing,
+);
 
 export const configNamespaces = [
   appConfig,
@@ -27,4 +31,5 @@ export const configNamespaces = [
   observeConfig,
   authConfig,
   mailConfig,
+  prescriptionSharingConfig,
 ];

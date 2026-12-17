@@ -79,7 +79,38 @@ describe('buildPrescriptionPrintDocument (plans/04-prescriptions §5.4)', () => 
         signature: null,
         signatureLine: 'wet',
       },
+      verificationUrl: null,
     });
+  });
+
+  it('carries the verification URL of an issued prescription’s share link (5.5d-3), never a draft’s', () => {
+    const verificationUrl = 'https://app.example.com/rx/token';
+    const base = {
+      details: DETAILS,
+      printDate: '2026-12-07',
+      items: [ITEM],
+      notes: null,
+      signature: null,
+      verificationUrl,
+    };
+    expect(
+      buildPrescriptionPrintDocument({
+        ...base,
+        kind: 'issued',
+        prescriptionNumber: 'RX-000007',
+        issuedAt: new Date('2026-12-07T01:00:00Z'),
+      }).verificationUrl,
+    ).toBe(verificationUrl);
+    for (const kind of ['draft', 'specimen'] as const) {
+      expect(
+        buildPrescriptionPrintDocument({
+          ...base,
+          kind,
+          prescriptionNumber: null,
+          issuedAt: null,
+        }).verificationUrl,
+      ).toBeNull();
+    }
   });
 
   it('a draft has no number, no issue time and no signature line', () => {

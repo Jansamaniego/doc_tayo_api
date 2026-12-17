@@ -16,6 +16,7 @@ const production = {
   MAIL_TRANSPORT: 'smtp',
   SMTP_URL: 'smtps://user:pw@smtp.example.com:465',
   MAIL_FROM: 'DocTayo <no-reply@example.com>',
+  PRESCRIPTION_LINK_SECRET: 'l'.repeat(48),
 };
 
 describe('parseEnv', () => {
@@ -166,6 +167,29 @@ describe('parseEnv', () => {
         ARGON2_TIME_COST: '1',
       });
       expect(env.auth.argon2).toMatchObject({ memoryKib: 1024, timeCost: 1 });
+    });
+
+    it('production requires a prescription link secret of at least 32 characters', () => {
+      expect(() =>
+        parseEnv({ ...production, PRESCRIPTION_LINK_SECRET: undefined }),
+      ).toThrow('PRESCRIPTION_LINK_SECRET');
+      expect(() =>
+        parseEnv({ ...valid, PRESCRIPTION_LINK_SECRET: 'too-short' }),
+      ).toThrow('PRESCRIPTION_LINK_SECRET');
+      expect(parseEnv(production).prescriptionSharing.linkSecret).toBe(
+        'l'.repeat(48),
+      );
+    });
+
+    it('outside production, derives a link secret from the JWT secret, never equal to it', () => {
+      const { linkSecret } = parseEnv(valid).prescriptionSharing;
+      expect(linkSecret.length).toBeGreaterThanOrEqual(32);
+      expect(linkSecret).not.toContain(SECRET);
+      expect(parseEnv(valid).prescriptionSharing.linkSecret).toBe(linkSecret);
+      expect(
+        parseEnv({ ...valid, JWT_ACCESS_SECRET: 'y'.repeat(48) })
+          .prescriptionSharing.linkSecret,
+      ).not.toBe(linkSecret);
     });
 
     it('never leaks the JWT secret in an error', () => {

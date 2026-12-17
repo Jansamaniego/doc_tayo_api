@@ -171,6 +171,7 @@ export interface TenantModels {
   readonly prescriptionItem: TenantClient['prescriptionItem'];
   readonly prescriptionTemplate: TenantClient['prescriptionTemplate'];
   readonly practitionerSignature: TenantClient['practitionerSignature'];
+  readonly prescriptionShareLink: TenantClient['prescriptionShareLink'];
   readonly patientAllergy: TenantClient['patientAllergy'];
   readonly patientAllergyAssessment: TenantClient['patientAllergyAssessment'];
   readonly patientCondition: TenantClient['patientCondition'];
@@ -215,6 +216,7 @@ const pickModels = (client: TenantClient): TenantModels => ({
   prescriptionItem: client.prescriptionItem,
   prescriptionTemplate: client.prescriptionTemplate,
   practitionerSignature: client.practitionerSignature,
+  prescriptionShareLink: client.prescriptionShareLink,
   patientAllergy: client.patientAllergy,
   patientAllergyAssessment: client.patientAllergyAssessment,
   patientCondition: client.patientCondition,
@@ -245,6 +247,7 @@ export class TenantPrismaService implements TenantModels {
   readonly prescriptionItem: TenantClient['prescriptionItem'];
   readonly prescriptionTemplate: TenantClient['prescriptionTemplate'];
   readonly practitionerSignature: TenantClient['practitionerSignature'];
+  readonly prescriptionShareLink: TenantClient['prescriptionShareLink'];
   readonly patientAllergy: TenantClient['patientAllergy'];
   readonly patientAllergyAssessment: TenantClient['patientAllergyAssessment'];
   readonly patientCondition: TenantClient['patientCondition'];
@@ -277,6 +280,7 @@ export class TenantPrismaService implements TenantModels {
     this.prescriptionItem = models.prescriptionItem;
     this.prescriptionTemplate = models.prescriptionTemplate;
     this.practitionerSignature = models.practitionerSignature;
+    this.prescriptionShareLink = models.prescriptionShareLink;
     this.patientAllergy = models.patientAllergy;
     this.patientAllergyAssessment = models.patientAllergyAssessment;
     this.patientCondition = models.patientCondition;

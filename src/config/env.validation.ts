@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { createHmac } from 'node:crypto';
 import { plainToInstance, Type } from 'class-transformer';
 import {
   IsIn,
@@ -91,6 +92,8 @@ class EnvironmentVariables {
   @IsOptional() @IsString() MAIL_FROM?: string;
   @IsOptional() @IsIn(['on', 'off']) OUTBOX_RELAY?: string;
 
+  @IsOptional() @IsString() @MinLength(32) PRESCRIPTION_LINK_SECRET?: string;
+
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) ARGON2_MEMORY_KIB?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) ARGON2_TIME_COST?: number;
   @IsOptional()
@@ -127,6 +130,10 @@ export interface AppEnv {
     smtpUrl?: string;
     /** Run the outbox relay in this process (`OUTBOX_RELAY=off` disables it). */
     outboxRelay: boolean;
+  };
+  prescriptionSharing: {
+    /** Signs prescription share-link tokens (plans/04-prescription-sharing S8). */
+    linkSecret: string;
   };
 }
 
@@ -238,6 +245,8 @@ export function parseEnv(raw: Record<string, unknown>): AppEnv {
     if (!vars.APP_PUBLIC_URL)
       problems.push('APP_PUBLIC_URL: required in production');
     if (!vars.MAIL_FROM) problems.push('MAIL_FROM: required in production');
+    if (!vars.PRESCRIPTION_LINK_SECRET)
+      problems.push('PRESCRIPTION_LINK_SECRET: required in production');
   }
 
   const mailTransport = (vars.MAIL_TRANSPORT ??
@@ -315,6 +324,15 @@ export function parseEnv(raw: Record<string, unknown>): AppEnv {
       from: vars.MAIL_FROM,
       smtpUrl: vars.SMTP_URL,
       outboxRelay: vars.OUTBOX_RELAY !== 'off',
+    },
+    prescriptionSharing: {
+      // Outside production a missing secret is derived from the JWT secret,
+      // so a local .env needs nothing new; production must set its own.
+      linkSecret:
+        vars.PRESCRIPTION_LINK_SECRET ??
+        createHmac('sha256', vars.JWT_ACCESS_SECRET)
+          .update('doctayo:prescription-link-secret:development')
+          .digest('base64url'),
     },
   };
 }

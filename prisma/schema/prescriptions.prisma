@@ -48,12 +48,13 @@ model Prescription {
   /// The doctor's signature placed on this prescription (5.5c); null when the template asked for a wet signature, or before 5.5c.
   signatureId                String?                @map("signature_id") @db.Uuid
 
-  tenant          Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  encounter       Encounter              @relation(fields: [tenantId, encounterId], references: [tenantId, id], onDelete: Restrict)
-  createdByMember TenantMembership       @relation("PrescriptionCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
-  updatedByMember TenantMembership       @relation("PrescriptionUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  tenant          Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  encounter       Encounter               @relation(fields: [tenantId, encounterId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember TenantMembership        @relation("PrescriptionCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  updatedByMember TenantMembership        @relation("PrescriptionUpdatedBy", fields: [tenantId, updatedByMembershipId], references: [tenantId, id], onDelete: Restrict)
   items           PrescriptionItem[]
-  signature       PractitionerSignature? @relation(fields: [tenantId, signatureId], references: [tenantId, id], onDelete: Restrict)
+  signature       PractitionerSignature?  @relation(fields: [tenantId, signatureId], references: [tenantId, id], onDelete: Restrict)
+  shareLinks      PrescriptionShareLink[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, encounterId])
@@ -157,4 +158,29 @@ model PractitionerSignature {
   @@unique([tenantId, id])
   @@index([tenantId, practitionerProfileId])
   @@map("practitioner_signatures")
+}
+
+/// A link that opens one issued prescription without signing in (5.5d-3,
+/// plans/04-prescription-sharing §5). The URL token is derived from `id` with
+/// a server secret (S8): nothing in this row is enough to rebuild the URL. At
+/// most one link per prescription is not revoked (a partial unique index in
+/// the migration). The runtime role may only revoke a row (column grant).
+model PrescriptionShareLink {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  tenantId              String    @map("tenant_id") @db.Uuid
+  prescriptionId        String    @map("prescription_id") @db.Uuid
+  createdByMembershipId String    @map("created_by_membership_id") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt             DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt             DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedByMembershipId String?   @map("revoked_by_membership_id") @db.Uuid
+
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  prescription    Prescription      @relation(fields: [tenantId, prescriptionId], references: [tenantId, id], onDelete: Restrict)
+  createdByMember TenantMembership  @relation("PrescriptionShareLinkCreatedBy", fields: [tenantId, createdByMembershipId], references: [tenantId, id], onDelete: Restrict)
+  revokedByMember TenantMembership? @relation("PrescriptionShareLinkRevokedBy", fields: [tenantId, revokedByMembershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, prescriptionId])
+  @@map("prescription_share_links")
 }

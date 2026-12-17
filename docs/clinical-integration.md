@@ -10,10 +10,13 @@ For the people (or AI agent) building the DocTayo web app. It covers the clinica
 | [5.3 Appointments](appointments-integration.md) | Frontend Phase 9: day and week views, booking, walk-ins, check-in, cancel, no-show | **Available** |
 | [5.4a Clinical summary](clinical-summary-integration.md) | Frontend Phase 10: the patient's allergies (with "not assessed" / "no known allergies"), problem list, medications and history, on the patient page and beside the consultation | **Available** (since 2026-12-15; removed `allergies` from the patient) |
 | [5.4 Consultations](consultations-integration.md) | Frontend Phase 10: start a consultation, intake and vital signs, SOAP notes with autosave, diagnoses, sign, amend, void, a patient's history | **Available** |
-| [5.5a Prescriptions](consultations-integration.md#f-the-prescription) | Frontend Phase 10: writing the prescription in a consultation; it is numbered and issued at signing | **Available** |
-| [5.5b Printing prescriptions](consultations-integration.md#g-printing-a-prescription) | Frontend Phase 10: printing a prescription, each doctor's header and footer template, the branch phone | **Available** |
-| [5.5c Stored signatures](consultations-integration.md#i-the-doctors-signature) | Frontend Phase 10: the doctor's signature settings (draw or upload), signed printouts | **Available** |
-| [5.5 ICD-10 code search](consultations-integration.md#j-icd-10-code-search) | Frontend Phase 10: the diagnosis code typeahead (ICD-10-CM) | **Available** (each server loads the code list once: `npm run icd10:load`) |
+| [5.5a Prescriptions](prescriptions-integration.md#a-writing-the-prescription) | Frontend Phase 10: writing the prescription in a consultation; it is numbered and issued at signing | **Available** |
+| [5.5b Printing prescriptions](prescriptions-integration.md#c-printing) | Frontend Phase 10: printing a prescription, each doctor's header and footer template, the branch phone | **Available** |
+| [5.5c Stored signatures](prescriptions-integration.md#e-the-doctors-signature) | Frontend Phase 10: the doctor's signature settings (draw or upload), signed printouts | **Available** |
+| [5.5d-1 Prescription PDF](prescriptions-integration.md#c2-sharing-as-a-pdf) | Frontend Phase 10: "Share" (the device's share sheet: Messenger, Viber, email and other apps) and "Download PDF" on a signed prescription | **Available** (since 2026-12-17) |
+| [5.5d-2 Email a prescription](prescriptions-integration.md#c3-email-to-the-patient) | Frontend Phase 10: "Email to patient" on a signed prescription | **Available** (since 2026-12-17) |
+| [5.5d-3 Share links](prescriptions-integration.md#c4-share-links-and-the-verification-page) | Frontend Phase 10: "Copy link", the QR on the browser print, the public `/rx/:token` page | **Available** (since 2026-12-17) |
+| [5.5 ICD-10 code search](consultations-integration.md#g-icd-10-code-search) | Frontend Phase 10: the diagnosis code typeahead (ICD-10-CM) | **Available** (each server loads the code list once: `npm run icd10:load`) |
 
 **Test accounts** (after `npm run db:seed:dev`, password `dev-password-change-me-123`): in Sunrise Clinic, `reception@sunrise.test`, `doctor@sunrise.test`, `nurse@sunrise.test` and `owner@sunrise.test` can all read and manage patients (only the doctor and the nurse can open consultations); `multi@doctayo.test` sees a different patient list in each clinic after switching. The seed registers 8 patients in Sunrise (accents, a child with a guardian, a likely duplicate pair with the same phone, one archived) and 2 in Lakeside.
 
@@ -164,3 +167,7 @@ Who sees what: `services.read` (all five default roles) lists and views; `servic
 ## 5.4 Consultations
 
 **Detailed in [consultations-integration.md](consultations-integration.md)**: starting a consultation, intake and vital signs, SOAP notes with autosave, diagnoses, signing, amendments, voiding, the record and a patient's history, every error and what to show, and the seeded consultations. In short: medical records are for clinical roles only (`encounters.*`: doctors all four, nurses `read` and `intake`); every read of a record is logged; every write answers with the whole consultation and its new `version`; a signed consultation never changes (`409 RECORD_FINALIZED`), corrections are amendments.
+
+## 5.5a to 5.5c Prescriptions
+
+**Detailed in [prescriptions-integration.md](prescriptions-integration.md)**: writing the prescription inside a consultation, how signing numbers and issues it, printing, each doctor's template and the branch phone, the doctor's stored signature, every error and what to show, the seeded prescription, and suggested phases for the frontend work. In short: the doctor writes it while the consultation is a draft (`encounters.document`); signing gives it a per-clinic number (`RX-000123`) and freezes a copy of every printed detail; printing is logged; only the doctor ever sees or stores their signature.

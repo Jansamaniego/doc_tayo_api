@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AppointmentsModule } from '../appointments/appointments.module.js';
 import { AuditModule } from '../audit/audit.module.js';
+import { MailModule } from '../mail/mail.module.js';
 import { PractitionersModule } from '../practitioners/practitioners.module.js';
 import { EncounterDiagnosesService } from './diagnoses/encounter-diagnoses.service.js';
 import { EncounterDraftWriter } from './drafting/encounter-draft-writer.service.js';
@@ -17,13 +18,19 @@ import { PrescriptionTemplatePreviewController } from './prescription-template-p
 import { EncounterPrescriptionService } from './prescriptions/encounter-prescription.service.js';
 import { PrescriptionIssuingService } from './prescriptions/prescription-issuing.service.js';
 import { PrescriptionPrintService } from './prescriptions/prescription-print.service.js';
+import { PrescriptionEmailDeliveryHandler } from './prescriptions/sharing/prescription-email-delivery.handler.js';
+import { PrescriptionEmailService } from './prescriptions/sharing/prescription-email.service.js';
+import { PrescriptionPdfService } from './prescriptions/sharing/prescription-pdf.service.js';
+import { PrescriptionShareLinkService } from './prescriptions/sharing/prescription-share-link.service.js';
+import { ShareLinkUrlService } from './prescriptions/sharing/share-link-url.service.js';
+import { SharedPrescriptionService } from './prescriptions/sharing/shared-prescription.service.js';
 import { EncounterQueriesService } from './records/encounter-queries.service.js';
 import { EncounterStartService } from './starting/encounter-start.service.js';
 import { EncounterVitalSignsService } from './vital-signs/encounter-vital-signs.service.js';
 
 /** Consultations (plans/04-encounters.md) and their prescriptions (plans/04-prescriptions.md). Medical records: clinical roles only. */
 @Module({
-  imports: [AuditModule, AppointmentsModule, PractitionersModule],
+  imports: [AuditModule, AppointmentsModule, MailModule, PractitionersModule],
   controllers: [
     EncountersController,
     EncounterVitalSignsController,
@@ -41,10 +48,18 @@ import { EncounterVitalSignsService } from './vital-signs/encounter-vital-signs.
     EncounterPrescriptionService,
     PrescriptionIssuingService,
     PrescriptionPrintService,
+    PrescriptionPdfService,
+    PrescriptionEmailService,
+    PrescriptionEmailDeliveryHandler,
+    ShareLinkUrlService,
+    PrescriptionShareLinkService,
+    SharedPrescriptionService,
     EncounterSigningService,
     EncounterAmendmentsService,
     EncounterVoidingService,
     EncounterQueriesService,
   ],
+  // For the public share-link routes (`public-prescriptions`).
+  exports: [ShareLinkUrlService, SharedPrescriptionService],
 })
 export class EncountersModule {}

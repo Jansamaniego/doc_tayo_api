@@ -19,6 +19,9 @@ const UNSCOPED_ALLOWED = new Set([
   'idempotency',
   // Global, read-only reference data (ICD-10 codes): no clinic to scope by.
   'reference',
+  // One lookup: which clinic a prescription share link belongs to, before
+  // anything else runs on the tenant client in that clinic (5.5d-3).
+  'public-prescriptions',
 ]);
 
 interface SourceFile {

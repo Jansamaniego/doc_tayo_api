@@ -52,6 +52,7 @@ model Tenant {
   prescriptionItems      PrescriptionItem[]
   prescriptionTemplates  PrescriptionTemplate[]
   practitionerSignatures PractitionerSignature[]
+  prescriptionShareLinks PrescriptionShareLink[]
   patientAllergies       PatientAllergy[]
   allergyAssessments     PatientAllergyAssessment[]
   patientConditions      PatientCondition[]
@@ -130,6 +131,8 @@ model TenantMembership {
   prescriptionTemplatesUpdated PrescriptionTemplate[]     @relation("PrescriptionTemplateUpdatedBy")
   signaturesUploaded           PractitionerSignature[]    @relation("PractitionerSignatureUploadedBy")
   signaturesRetired            PractitionerSignature[]    @relation("PractitionerSignatureRetiredBy")
+  shareLinksCreated            PrescriptionShareLink[]    @relation("PrescriptionShareLinkCreatedBy")
+  shareLinksRevoked            PrescriptionShareLink[]    @relation("PrescriptionShareLinkRevokedBy")
   allergiesCreated             PatientAllergy[]           @relation("PatientAllergyCreatedBy")
   allergiesUpdated             PatientAllergy[]           @relation("PatientAllergyUpdatedBy")
   noKnownAllergiesConfirmed    PatientAllergyAssessment[] @relation("PatientAllergyAssessmentConfirmedBy")

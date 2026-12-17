@@ -17,14 +17,14 @@ import { MailQueue } from './mail-queue.service.js';
 import {
   AccountSetupMail,
   ClinicOwnerMail,
+  DEFAULT_MAIL_FROM,
   EmailChangedMail,
   EmailChangeMail,
   InvitationMail,
   PasswordChangedMail,
   PasswordResetMail,
+  PrescriptionMail,
 } from './mails/emails.js';
-
-const DEFAULT_FROM = 'DocTayo <no-reply@doctayo.local>';
 
 /** Picks the transport from MAIL_TRANSPORT (validated at startup; production requires smtp). */
 function buildTransport(mail: ConfigType<typeof mailConfig>): MailTransport {
@@ -51,7 +51,7 @@ function buildTransport(mail: ConfigType<typeof mailConfig>): MailTransport {
       inject: [mailConfig.KEY],
       useFactory: (mail: ConfigType<typeof mailConfig>) => ({
         transport: buildTransport(mail),
-        from: mail.from ?? DEFAULT_FROM,
+        from: mail.from ?? DEFAULT_MAIL_FROM,
       }),
     }),
     OutboxModule.forRootAsync({
@@ -81,6 +81,7 @@ function buildTransport(mail: ConfigType<typeof mailConfig>): MailTransport {
     InvitationMail,
     EmailChangeMail,
     EmailChangedMail,
+    PrescriptionMail,
     MailOutboxHandler,
   ],
   exports: [MailQueue],

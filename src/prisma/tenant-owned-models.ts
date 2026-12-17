@@ -27,6 +27,7 @@ export const TENANT_OWNED_MODELS = [
   'PrescriptionItem',
   'PrescriptionTemplate',
   'PractitionerSignature',
+  'PrescriptionShareLink',
   'PatientAllergy',
   'PatientAllergyAssessment',
   'PatientCondition',

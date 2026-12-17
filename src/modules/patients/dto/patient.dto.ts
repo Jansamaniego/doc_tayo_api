@@ -24,6 +24,7 @@ import {
   IsBirthDateInRange,
   IsCalendarDate,
 } from '../../../common/validation/calendar-date.decorator.js';
+import { NormalizeEmail } from '../../../common/validation/email.decorator.js';
 import { Trim, TrimToNull } from '../../../common/validation/trim.js';
 import type { Patient } from '../../../generated/prisma/client.js';
 import { normalizePhoneNumber } from '../phone-number.js';
@@ -43,14 +44,6 @@ const NormalizePhone = () =>
     if (typeof value !== 'string') return value;
     const trimmed = value.trim();
     return trimmed === '' ? null : (normalizePhoneNumber(trimmed) ?? trimmed);
-  });
-
-/** Emails are stored trimmed and lower-case; blank means "no email". */
-const NormalizeEmail = () =>
-  Transform(({ value }: { value: unknown }) => {
-    if (typeof value !== 'string') return value;
-    const trimmed = value.trim().toLowerCase();
-    return trimmed === '' ? null : trimmed;
   });
 
 export class PatientIdParams {

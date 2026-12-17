@@ -2,7 +2,7 @@
 
 For the people (or AI agent) building the DocTayo web app's consultation screens (frontend Phase 10). Read [frontend-integration.md](frontend-integration.md) first for sign-in, tokens, clinic selection, errors and conventions, and the "Rules that apply to every clinical request" in [clinical-integration.md](clinical-integration.md). **The exact request and response shapes are in [openapi.json](openapi.json)** (tags `encounters` and `practitioners`; 91 operations in total). This guide covers what that file cannot say: which call each screen makes, the rules behind each answer, and what to show for each error.
 
-The API calls a consultation an **encounter**: one time a patient is seen. Paths below leave out the `/api/v1` prefix. Writing a prescription is available since backend sub-phase 5.5a ([part F](#f-the-prescription)), printing it with each doctor's header and footer since 5.5b ([part G](#g-printing-a-prescription), [part H](#h-prescription-settings)), and the doctor's stored signature on it since 5.5c ([part I](#i-the-doctors-signature)), and the ICD-10 code search for diagnoses since 5.5 ([part J](#j-icd-10-code-search)).
+The API calls a consultation an **encounter**: one time a patient is seen. Paths below leave out the `/api/v1` prefix. Prescriptions (backend sub-phases 5.5a to 5.5c: writing, printing, each doctor's template, the stored signature) have their own guide, [prescriptions-integration.md](prescriptions-integration.md) ([part F](#f-prescriptions)); the ICD-10 code search for diagnoses is available since 5.5 ([part G](#g-icd-10-code-search)).
 
 | Part | Screens | Calls |
 |---|---|---|
@@ -11,10 +11,8 @@ The API calls a consultation an **encounter**: one time a patient is seen. Paths
 | [C. The doctor's note](#c-the-doctors-note) | SOAP notes with autosave, diagnoses | `PATCH /encounters/:id`, `POST`/`PATCH`/`DELETE …/diagnoses` |
 | [D. Sign, amend, void](#d-sign-amend-void) | The sign button; corrections; "started by mistake" | `POST …/sign`, `…/amendments`, `…/void` |
 | [E. Reading records](#e-reading-records) | The consultation page; a patient's history; "my unsigned drafts" | `GET /encounters/:id`, `GET /patients/:patientId/encounters`, `GET /encounters?practitionerMembershipId=&status=draft` |
-| [F. The prescription](#f-the-prescription) | The prescription editor inside the doctor's note | `PUT`/`DELETE /encounters/:id/prescription` |
-| [G. Printing a prescription](#g-printing-a-prescription) | "Print" on a prescription, draft or signed | `GET /encounters/:id/prescription/print` |
-| [H. Prescription settings](#h-prescription-settings) | A doctor's header and footer; the branch phone | `GET`/`PUT /practitioners/:profileId/prescription-template`, `…/preview`, `PATCH /branches/:id` |
-| [I. The doctor's signature](#i-the-doctors-signature) | "My signature" (draw or upload); removing a departed doctor's | `GET`/`PUT`/`DELETE /practitioners/:profileId/signature` |
+| [F. Prescriptions](#f-prescriptions) | The prescription editor, printing, template settings, the doctor's signature | In [prescriptions-integration.md](prescriptions-integration.md) |
+| [G. ICD-10 code search](#g-icd-10-code-search) | The diagnosis code typeahead | `GET /icd10-codes?q=` |
 
 Build them in that order.
 
@@ -97,7 +95,7 @@ From the appointment page or the day view, for an appointment that is `checked_i
 
 `POST /encounters/:id/diagnoses` with `{ description, icd10Code?, isPrimary? }`; `PATCH …/diagnoses/:diagnosisId` with any of those (`icd10Code: null` clears the code); `DELETE …/diagnoses/:diagnosisId`. All need `encounters.document` and a draft, and answer with the whole consultation.
 
-- `icd10Code` is checked for format only, never against the code list: a letter; then two digits, a digit and a letter, or a letter and a digit; then an optional dot and up to four more (`J06.9`, `A90`, `C4A.0`, `S72.001A`, `QA0.0101`). It is stored in capitals, so `j06.9` is fine. A bad one is `400 INVALID_FORMAT` on `icd10Code`. Offer the code search ([part J](#j-icd-10-code-search)) to fill it.
+- `icd10Code` is checked for format only, never against the code list: a letter; then two digits, a digit and a letter, or a letter and a digit; then an optional dot and up to four more (`J06.9`, `A90`, `C4A.0`, `S72.001A`, `QA0.0101`). It is stored in capitals, so `j06.9` is fine. A bad one is `400 INVALID_FORMAT` on `icd10Code`. Offer the code search ([part G](#g-icd-10-code-search)) to fill it.
 - **One primary:** marking a diagnosis primary moves the flag from the current one; you never need to clear it first.
 - At most 20 per consultation (`409 CONFLICT`).
 
@@ -113,6 +111,7 @@ From the appointment page or the day view, for an appointment that is `checked_i
 | `403 NOT_ENCOUNTER_PRACTITIONER` | Another doctor's consultation ("Only Dr. X can sign this") |
 | `422 ENCOUNTER_INCOMPLETE` | Ask for an assessment or a diagnosis |
 | `422 PRESCRIBER_DETAILS_MISSING` | There is a prescription and the doctor's practitioner profile has no PRC licence number (`details[].field` is `prcLicenseNumber`). A clinic admin fills it in on the doctor's profile; then sign again. Nothing was signed |
+| `422 SIGNATURE_MISSING` | There is a prescription, the doctor's template places a stored signature, and none is stored ([prescriptions-integration.md](prescriptions-integration.md#b-signing-issues-it)). Nothing was signed |
 | `409 VERSION_CONFLICT` | It changed since the doctor last saw it (for example a diagnosis was added): reload and let them review what they sign |
 | `409 CONFLICT` | Already signed or voided |
 
@@ -130,49 +129,11 @@ A draft started by mistake (wrong patient): `POST /encounters/:id/void` with `{ 
 - **A patient's history:** `GET /patients/:patientId/encounters?page=&pageSize=` (logged): newest first, each row with its date, branch, practitioner, status, chief complaint, every diagnosis (primary first) and the number of amendments. Drafts are listed (show them as "In progress"); voided ones only with `includeVoided=true`. It works for an archived patient.
 - **"My unsigned consultations":** `GET /encounters?practitionerMembershipId=<your membershipId from GET /me>&status=draft`. **The consultation of an appointment:** `GET /encounters?appointmentId=`. These rows carry no clinical text (patient, practitioner, status, start time) and are not logged. At least one filter is required (`400` otherwise).
 
-## F. The prescription
+## F. Prescriptions
 
-One prescription per consultation, written by the doctor (`encounters.document`) while the consultation is a draft. It is part of the record: `GET /encounters/:id` returns it as `prescription` (`null` when there is none), and every encounter write answers with it.
+Moved to their own guide, **[prescriptions-integration.md](prescriptions-integration.md)**: writing the prescription inside the doctor's note (`PUT`/`DELETE /encounters/:id/prescription`), how signing numbers and issues it, printing (`GET /encounters/:id/prescription/print`, logged), each doctor's template and the branch phone, the doctor's stored signature, every error, and suggested phases for the work. In short: the doctor writes it while the consultation is a draft (`encounters.document`); it is part of the record (`prescription` on every consultation answer); signing gives it its number (`RX-000123`) and freezes it.
 
-- **Save:** `PUT /encounters/:id/prescription` with `{ items: [...], notes? }`. It replaces the whole list and the notes each time; send the list in the order to print. Each item: `genericName` (required, at most 200 characters; the Generics Act asks for it), `brandName`, `strength` (e.g. `500 mg`), `dosageForm` (e.g. `capsule`), `quantity` (e.g. `#21`), `instructions` (the "sig", required, at most 500), `duration` (e.g. `7 days`). 1 to 30 items; `notes` at most 1 000 characters (printed below the items, e.g. a follow-up date). Item fields are trimmed and blank optional ones become `null`; `notes` is kept as typed. The answer is the whole consultation with its new `version`. No `version` is sent: like a diagnosis, saving moves the consultation's version on, so take the new one from the answer before the next autosave or the sign.
-- **Remove:** `DELETE /encounters/:id/prescription` (a consultation without one is `404`). To have no prescription, remove it; an empty list is `400`.
-- **Errors:** `400 VALIDATION_FAILED` with fields such as `items[1].instructions`; `409 RECORD_FINALIZED` once the consultation is signed or voided.
-- **Signing issues it.** When the consultation is signed, the prescription gets its number (`prescriptionNumber`, `RX-000123`, per clinic) and `issuedAt` (the signing time), and the API keeps a copy of the doctor's name, specialization, PRC and PTR numbers, the clinic and branch with its address, and the patient's name, age, sex and address **as they are at that moment**. Later changes to any of them never change an issued prescription. Signing needs the doctor's PRC licence number on their practitioner profile when there is a prescription (`422 PRESCRIBER_DETAILS_MISSING`, [part D](#sign)).
-
-## G. Printing a prescription
-
-`GET /encounters/:id/prescription/print` (`encounters.read`: doctors and nurses) answers everything needed to lay out the page: data, not HTML. **Every call is logged** as a read of the medical record, like opening the consultation; if the log cannot be written the call fails (`500`) and returns nothing.
-
-- **Signed consultation:** the prescription exactly as it was issued: `prescriptionNumber`, `issuedAt`, and the doctor, clinic, branch, patient and template details copied at signing. Printing it again a year later, after the doctor changed their template or the patient moved, gives the same page.
-- **Draft:** a preview built from the current details, with `isDraft: true`, no number and no signature. Print it visibly marked "DRAFT – not a valid prescription"; never hand it to a patient.
-- **Layout** (the fields of the answer): `header` (clinic name, branch name, address and phone, the doctor's name and specialization, the template's `headerLines`, and `clinicHoursLines` when the doctor shows their hours), the "Rx" symbol, `patient` (name, age, sex, address, `date`), `items` in order with the **generic name above the brand** (brand in parentheses), each with strength, form, quantity, directions and duration, then `notes`, then `footer` (`footerNote`, and above the doctor's name, PRC and PTR numbers the signature area). `paperSize` is `half_letter`, `a5`, `letter` or `a4`.
-- **Signature area:** `footer.signatureLine` is `embedded` on a prescription issued with the doctor's stored signature: print `footer.signature.imageDataUrl` (an `<img src>`, no request needed) above the doctor's name, at most `widthPx` by `heightPx`. `wet` when the doctor's template asks for a hand signature (or the prescription was issued before stored signatures): print a line to sign on. `none` on a draft or a specimen: print no signature at all.
-- **Errors:** `404` when the consultation has no prescription; `409 CONFLICT` for a voided consultation; `403 FORBIDDEN` for receptionists, clinic admins and owners without a clinical role.
-
-## H. Prescription settings
-
-Each doctor has a **prescription template**: what is printed around the items besides the required details (those always come from the clinic and the doctor's profile, so a template cannot leave them out).
-
-- `GET /practitioners/:profileId/prescription-template`: the saved template, or the defaults with `version: 0` (no header lines, no footer note, no hours, `embedSignature: true`, `half_letter`).
-- `PUT /practitioners/:profileId/prescription-template` with the whole template and the `version` you read (`0` creates it): `headerLines` (0-3 lines of at most 120 characters, e.g. "Diplomate, Philippine Academy of Family Physicians"), `footerNote` (at most 300), `showClinicHours` (print the doctor's weekly hours at the consultation's branch, from their schedule), `embedSignature` (place the doctor's stored signature on signed prescriptions, the default; `false` prints a line to sign by hand) and `paperSize`. `409 VERSION_CONFLICT` when someone saved first: reload.
-- `GET /practitioners/:profileId/prescription-template/preview?branchId=`: a specimen page (`isSpecimen: true`) for that branch, with an invented patient and items, for the settings screen. Not logged.
-- **Who:** the doctor themselves (a doctor's `GET /me` gives their `practitionerProfileId`), or anyone with `practitioners.manage` (owners, clinic admins) setting up a doctor. Anyone else, another doctor included: `403 NOT_PROFILE_OWNER`.
-- **Branch phone:** `PATCH /branches/:id` with `contactPhone` (E.164, e.g. `+63281234567`; `null` clears it). When set, it is printed on that branch's prescriptions instead of the clinic's phone.
-- The template answer also carries `hasActiveSignature`: show a warning in the settings when it is `false` and `embedSignature` is `true`, because the doctor cannot sign prescriptions until they store a signature.
-- A change to the template, the profile, the schedule or the branch never changes a prescription already issued.
-
-## I. The doctor's signature
-
-Each doctor stores an image of their handwritten signature once; it is then placed on every prescription they sign (when their template's `embedSignature` is on). It is the most sensitive image in the system, so the rules are strict:
-
-- **Only the doctor** reads or stores it: `GET /practitioners/:profileId/signature` (their own `practitionerProfileId` from `GET /me`) answers `{ id, imageDataUrl, contentType, widthPx, heightPx, uploadedAt }` or `{ data: null }`. Anyone else, an owner or clinic admin included, gets `403` (`NOT_PROFILE_OWNER`, or `FORBIDDEN` without `encounters.sign`).
-- **Store or replace:** `PUT /practitioners/:profileId/signature` with `{ imageBase64, currentPassword }`. `imageBase64` is a **PNG**, plain base64 or the `data:image/png;base64,...` URL a `<canvas>` gives (`canvas.toDataURL('image/png')`): offer "draw with finger or mouse" and "upload a photo of your signature" (convert an upload to PNG in the browser, ideally on a transparent background). At most 200 KB, 100-2 000 px wide, 30-1 000 px high. The doctor types their password again. The new signature replaces the old one at once; prescriptions already issued keep the one they were issued with.
-- **Errors:** `400 VALIDATION_FAILED` with `PASSWORD_INCORRECT` on `currentPassword`, or on `imageBase64` `INVALID_FORMAT` (not a PNG), `TOO_LONG` (over 200 KB), `OUT_OF_RANGE` (size); `422 NOT_A_PRACTITIONER` for an inactive profile; `429 RATE_LIMITED` after five attempts in 15 minutes (wait `Retry-After` seconds); `409 CONFLICT` if two uploads ran at the same moment (send again).
-- **Remove:** `DELETE /practitioners/:profileId/signature` answers `{ data: null }`. The doctor may remove their own; an owner or clinic admin may remove any doctor's (a doctor leaves, a device is lost) but never see or store one. `404` when none is stored.
-- **Signing:** when the doctor's template places the signature and none is stored, signing a consultation with a prescription is refused with `422 SIGNATURE_MISSING`; nothing is signed. Lead the doctor to store one, or to switch the template to a hand signature.
-- Never cache or keep the image: the API answers `Cache-Control: no-store`; do not put it in local storage.
-
-## J. ICD-10 code search
+## G. ICD-10 code search
 
 `GET /icd10-codes?q=` (`reference.read`, held by every role) answers up to 20 matches, best first: `{ data: [{ code, description, isComplete }] }`. Use it as a typeahead on the diagnosis form (debounce about 250 ms) and put the chosen `code` in `icd10Code`; keep the doctor's own wording in `description` if they prefer it.
 

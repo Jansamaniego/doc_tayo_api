@@ -31,6 +31,7 @@ Files: `.env` (development, gitignored), `.env.test` (tests, gitignored). Templa
 | `SMTP_URL` | when `smtp` | — | e.g. `smtps://user:password@smtp.example.com:465`. Secret. |
 | `MAIL_FROM` | production | `DocTayo <no-reply@doctayo.local>` | Sender, e.g. `DocTayo <no-reply@example.com>`. |
 | `OUTBOX_RELAY` | no | `on` | `off` = this process does not deliver queued email (tests use `off` and drive delivery). |
+| `PRESCRIPTION_LINK_SECRET` | production | derived from `JWT_ACCESS_SECRET` outside production | At least 32 characters (`openssl rand -base64 48`). Signs prescription share links (ADR-0022): changing it ends every link. Secret: never committed. |
 
 Locally both database URLs point at the Compose PostgreSQL on `localhost:5434` (`.env.example`, `.env.test.example`; [docker.md](docker.md)). Inside Compose the containers use `postgres:5432`, set by `docker-compose.yml`.
 

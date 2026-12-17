@@ -82,6 +82,9 @@ describe('route registry (e2e)', () => {
         'POST auth/account/setup',
         'POST auth/email/verify',
         'POST invitations/accept',
+        // A share link's token is the credential (plans/04-prescription-sharing §6.3).
+        'GET public/prescriptions/:token',
+        'GET public/prescriptions/:token/pdf',
       ].sort(),
     );
   });

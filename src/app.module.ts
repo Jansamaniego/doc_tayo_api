@@ -12,6 +12,7 @@ import { AdminModule } from './modules/admin/admin.module.js';
 import { AppointmentsModule } from './modules/appointments/appointments.module.js';
 import { ClinicalSummaryModule } from './modules/clinical-summary/clinical-summary.module.js';
 import { EncountersModule } from './modules/encounters/encounters.module.js';
+import { PublicPrescriptionsModule } from './modules/public-prescriptions/public-prescriptions.module.js';
 import { ApiIdempotencyModule } from './modules/idempotency/idempotency.module.js';
 import { PractitionersModule } from './modules/practitioners/practitioners.module.js';
 import { PatientsModule } from './modules/patients/patients.module.js';
@@ -39,6 +40,7 @@ import { buildObserveOptions, ObserveModule } from './observability/observe.js';
     ServiceCatalogModule,
     AppointmentsModule,
     EncountersModule,
+    PublicPrescriptionsModule,
     ClinicalSummaryModule,
     ReferenceModule,
     UsersModule,

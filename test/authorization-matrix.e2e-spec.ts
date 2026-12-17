@@ -120,6 +120,11 @@ const EXPECTED: Record<string, string[]> = {
   'PUT encounters/:encounterId/prescription': ['encounters.document'],
   'DELETE encounters/:encounterId/prescription': ['encounters.document'],
   'GET encounters/:encounterId/prescription/print': ['encounters.read'],
+  'GET encounters/:encounterId/prescription/pdf': ['encounters.read'],
+  'POST encounters/:encounterId/prescription/email': ['encounters.read'],
+  'POST encounters/:encounterId/prescription/share-link': ['encounters.read'],
+  'GET encounters/:encounterId/prescription/share-link': ['encounters.read'],
+  'DELETE encounters/:encounterId/prescription/share-link': ['encounters.read'],
   'GET patients/:patientId/encounters': ['encounters.read'],
 };
 

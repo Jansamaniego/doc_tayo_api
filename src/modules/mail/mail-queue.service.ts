@@ -22,6 +22,16 @@ export interface MailPayloads {
     clinicName: string;
     roleName: string;
   };
+  /**
+   * An issued prescription for a patient (plans/04-prescription-sharing §6.2).
+   * Ids only, never the PDF or a medicine: the PDF is rendered at delivery.
+   */
+  prescription: {
+    to: string;
+    tenantId: string;
+    encounterId: string;
+    personalMessage: string | null;
+  };
 }
 export type MailKind = keyof MailPayloads;
 

@@ -286,6 +286,22 @@ const CASES: Record<string, IsolationCase> = {
   'GET encounters/:encounterId/prescription/print': {
     path: (bIds) => `encounters/${bIds.encounterId}/prescription/print`,
   },
+  'GET encounters/:encounterId/prescription/pdf': {
+    path: (bIds) => `encounters/${bIds.encounterId}/prescription/pdf`,
+  },
+  'POST encounters/:encounterId/prescription/share-link': {
+    path: (bIds) => `encounters/${bIds.encounterId}/prescription/share-link`,
+  },
+  'GET encounters/:encounterId/prescription/share-link': {
+    path: (bIds) => `encounters/${bIds.encounterId}/prescription/share-link`,
+  },
+  'DELETE encounters/:encounterId/prescription/share-link': {
+    path: (bIds) => `encounters/${bIds.encounterId}/prescription/share-link`,
+  },
+  'POST encounters/:encounterId/prescription/email': {
+    path: (bIds) => `encounters/${bIds.encounterId}/prescription/email`,
+    body: () => ({ to: 'moved@example.com' }),
+  },
 };
 
 /** `TenantMembership` -> `tenantMembership`, the Prisma client delegate. */

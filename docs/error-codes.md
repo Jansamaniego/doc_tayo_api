@@ -99,6 +99,13 @@ Every non-2xx response uses one shape:
 |---|---|---|
 | `SIGNATURE_MISSING` | 422 | The doctor's template places a stored signature, and none is stored. Store one, or choose to sign by hand, before signing. |
 
+**Phase 5.5d codes (sharing prescriptions).** `PRESCRIPTION_NOT_ISSUED`: asking for the PDF of a prescription, or emailing it, while its consultation is not signed yet (`GET /encounters/:encounterId/prescription/pdf`, `POST …/prescription/email`). `PATIENT_EMAIL_MISSING`: emailing it without a `to` when the patient has no email; the screen asks for an address or for one to be added to the patient. Only an issued prescription is shared; a draft is printed from `GET …/prescription/print`, marked as a draft. A voided consultation's prescription is `CONFLICT`, as for printing.
+
+| Code | HTTP | Default message |
+|---|---|---|
+| `PRESCRIPTION_NOT_ISSUED` | 409 | This prescription is not issued yet. Sign the consultation first. |
+| `PATIENT_EMAIL_MISSING` | 422 | This patient has no email address. Add one to the patient, or enter the address to send to. |
+
 ## Reserved codes
 
 Cataloged so the contract is stable. `CONFLICT` is produced by `TenantLifecycleService` (invalid tenant status transition), by invitations (inviting someone who is already a member; resending an accepted or revoked invitation) by appointments (a transition or reschedule the current status does not allow) and by consultations (sign, void or amend from the wrong status; a second consultation for one appointment; a full list of vital signs or diagnoses). `METHOD_NOT_ALLOWED` is only mapped from framework 405 exceptions (`to-api-error.ts`). `RATE_LIMITED` comes from the throttler (mapped from its 429) and from account lockout (a `DomainError`); both send a `Retry-After` header. `UNAUTHENTICATED` and `FORBIDDEN` are active since Phase 2.

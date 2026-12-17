@@ -40,6 +40,8 @@ const NO_STORE_PATH_PREFIXES = [
   `/${API_PREFIX}/v1/encounters`,
   // Profiles carry licence numbers; prescription templates (5.5b) and signatures (5.5c) live here.
   `/${API_PREFIX}/v1/practitioners`,
+  // A shared prescription opened from its link (5.5d-3).
+  `/${API_PREFIX}/v1/public/prescriptions/`,
 ];
 
 /**

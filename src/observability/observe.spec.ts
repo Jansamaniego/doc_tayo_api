@@ -41,6 +41,18 @@ describe('buildObserveOptions', () => {
     expect(regex.test('page')).toBe(false);
   });
 
+  it('never traces the public prescription routes, whose path holds a link token', () => {
+    const ignored = buildObserveOptions(config, 'production').http!
+      .ignore as (request: { path: string }) => boolean;
+    expect(ignored({ path: '/api/v1/public/prescriptions/abc' })).toBe(true);
+    expect(ignored({ path: '/api/v1/public/prescriptions/abc/pdf' })).toBe(
+      true,
+    );
+    expect(ignored({ path: '/api/v1/encounters/abc/prescription/pdf' })).toBe(
+      false,
+    );
+  });
+
   it('keeps log forwarding off and follows the enabled flag', () => {
     expect(buildObserveOptions(config, 'production').forwardLogs).toBe(false);
     expect(buildObserveOptions({ enabled: false }, 'test').enabled).toBe(false);

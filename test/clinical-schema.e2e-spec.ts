@@ -1549,6 +1549,102 @@ describe('clinical schema foundations (real PostgreSQL)', () => {
         });
       });
 
+      describe('prescription share links (5.5d-3)', () => {
+        const DAY_LATER = '2026-12-08T04:00:00Z';
+        const insertShareLink = async (
+          client: PrismaClient,
+          parts: Parts,
+          prescriptionId: string,
+          {
+            createdAt = NOON,
+            expiresAt = DAY_LATER,
+            revokedAt = null,
+            revokedBy = null,
+          }: {
+            createdAt?: string;
+            expiresAt?: string;
+            revokedAt?: string | null;
+            revokedBy?: string | null;
+          } = {},
+        ): Promise<string> => {
+          const inserted = await client.$queryRawUnsafe<{ id: string }[]>(
+            `INSERT INTO prescription_share_links (id, tenant_id, prescription_id, created_by_membership_id,
+               created_at, expires_at, revoked_at, revoked_by_membership_id)
+             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4::timestamptz, $5::timestamptz,
+               $6::timestamptz, $7::uuid)
+             RETURNING id`,
+            parts.tenantId,
+            prescriptionId,
+            parts.membershipId,
+            createdAt,
+            expiresAt,
+            revokedAt,
+            revokedBy,
+          );
+          return inserted[0]!.id;
+        };
+        const issuedPrescriptionFor = async (parts: Parts) =>
+          insertPrescription(
+            owner,
+            parts,
+            await insertEncounter(owner, { ...parts, withAppointment: false }),
+            ISSUED,
+          );
+
+        it('is in the tenant registry', async () => {
+          const { TENANT_OWNED_MODELS } =
+            await import('../src/prisma/tenant-owned-models.js');
+          expect(TENANT_OWNED_MODELS).toContain('PrescriptionShareLink');
+        });
+
+        it('checks, one active link per prescription, and never another clinic’s', async () => {
+          const a = await clinicWithEncounterParts('link-a');
+          const b = await clinicWithEncounterParts('link-b');
+          const prescriptionA = await issuedPrescriptionFor(a);
+          const prescriptionB = await issuedPrescriptionFor(b);
+          await expect(
+            insertShareLink(owner, a, prescriptionB),
+          ).rejects.toThrow(/foreign key|23503/i);
+          for (const bad of [
+            { expiresAt: NOON },
+            { revokedAt: DAY_LATER },
+            { revokedBy: a.membershipId },
+          ]) {
+            await expect(
+              insertShareLink(owner, a, prescriptionA, bad),
+              JSON.stringify(bad),
+            ).rejects.toThrow(/check|23514/i);
+          }
+          await insertShareLink(app, a, prescriptionA);
+          await expect(insertShareLink(app, a, prescriptionA)).rejects.toThrow(
+            /unique|23505/i,
+          );
+          await insertShareLink(app, a, prescriptionA, {
+            revokedAt: DAY_LATER,
+            revokedBy: a.membershipId,
+          });
+        });
+
+        it('the runtime role can only revoke a link, never change or delete one', async () => {
+          const parts = await clinicWithEncounterParts('link');
+          await insertShareLink(app, parts, await issuedPrescriptionFor(parts));
+          for (const statement of [
+            `UPDATE prescription_share_links SET expires_at = expires_at + interval '1 year'`,
+            `UPDATE prescription_share_links SET prescription_id = prescription_id`,
+            `DELETE FROM prescription_share_links`,
+          ]) {
+            await expect(
+              app.$executeRawUnsafe(statement),
+              statement,
+            ).rejects.toThrow(/permission denied|42501/i);
+          }
+          await app.$executeRawUnsafe(
+            `UPDATE prescription_share_links SET revoked_at = now(), revoked_by_membership_id = $1::uuid`,
+            parts.membershipId,
+          );
+        });
+      });
+
       it('the runtime role edits and removes a draft’s prescription', async () => {
         const parts = await clinicWithEncounterParts('rx');
         const encounterId = await insertEncounter(app, parts);

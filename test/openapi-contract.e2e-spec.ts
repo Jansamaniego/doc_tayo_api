@@ -83,13 +83,24 @@ describe('OpenAPI is a complete, truthful contract for the frontend (real Postgr
     Object.keys(resolve(schema).properties ?? {}).sort();
 
   it('every operation that answers with a body documents its response schema', () => {
+    // A file download (the prescription PDF, 5.5d-1) documents its media type instead of JSON.
+    const binaryMediaTypes = new Set(['application/pdf']);
     const missing: string[] = [];
     for (const [path, methods] of Object.entries(doc.paths)) {
       if (path.includes('/_test') || path.includes('/_tenant')) continue; // test-only controllers
       for (const [method, op] of Object.entries(methods)) {
         for (const [status, response] of Object.entries(op.responses ?? {})) {
           if (!status.startsWith('2') || status === '204') continue;
-          if (!response.content?.['application/json']?.schema)
+          const mediaTypes = Object.entries(response.content ?? {});
+          const isDocumented =
+            mediaTypes.length > 0 &&
+            mediaTypes.every(
+              ([mediaType, media]) =>
+                !!media.schema &&
+                (mediaType === 'application/json' ||
+                  binaryMediaTypes.has(mediaType)),
+            );
+          if (!isDocumented)
             missing.push(`${method.toUpperCase()} ${path} -> ${status}`);
         }
       }

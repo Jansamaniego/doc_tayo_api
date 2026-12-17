@@ -20,6 +20,9 @@ function readPostgresCause(error: unknown): PostgresCause | undefined {
   return errorShape?.meta?.driverAdapterError?.cause ?? errorShape?.cause;
 }
 
+/** SQLSTATE of a unique-index violation. */
+export const UNIQUE_VIOLATION_SQLSTATE = '23505';
+
 /** The SQLSTATE (`23P01`, `23505`, ...), or `undefined` for any other error. */
 export function getPostgresErrorCode(error: unknown): string | undefined {
   const code = readPostgresCause(error)?.originalCode;

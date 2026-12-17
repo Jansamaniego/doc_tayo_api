@@ -16,6 +16,7 @@ import { SLOT_HOLDING_APPOINTMENT_FILTER } from '../modules/appointments/lifecyc
 import { AppointmentTransitionsService } from '../modules/appointments/lifecycle/appointment-transitions.service.js';
 import { EncounterDiagnosesService } from '../modules/encounters/diagnoses/encounter-diagnoses.service.js';
 import { EncounterPrescriptionService } from '../modules/encounters/prescriptions/encounter-prescription.service.js';
+import { PrescriptionShareLinkService } from '../modules/encounters/prescriptions/sharing/prescription-share-link.service.js';
 import type { SavePrescriptionTemplateDto } from '../modules/practitioners/dto/prescription-template.dto.js';
 import { PrescriptionTemplateService } from '../modules/practitioners/prescription-templates/prescription-template.service.js';
 import { PractitionerSignatureService } from '../modules/practitioners/signatures/practitioner-signature.service.js';
@@ -432,6 +433,8 @@ export interface SeedResult {
   /** False when the clinic already existed (nothing duplicated). */
   created: boolean;
   tenantId: string;
+  /** The share link of Sunrise's issued `RX-000001` (5.5d-3); null when there is no issued prescription. */
+  prescriptionShareUrl: string | null;
 }
 
 export function assertDevelopmentOnly(env: string): void {
@@ -654,7 +657,38 @@ export async function seedDev(
     summaries: DEV_SEED_CLINICAL_SUMMARIES,
   });
 
-  return { created, tenantId };
+  const prescriptionShareUrl = await ensureSampleShareLink(app, {
+    tenantId,
+    doctorEmail: DEV_SEED.doctorEmail,
+  });
+
+  return { created, tenantId, prescriptionShareUrl };
+}
+
+/**
+ * Gives the clinic's first issued prescription a share link (5.5d-3), as the
+ * doctor, through the real service, which answers the active link when there
+ * is one: running again makes no new link while it is valid.
+ */
+async function ensureSampleShareLink(
+  app: INestApplicationContext,
+  { tenantId, doctorEmail }: { tenantId: string; doctorEmail: string },
+): Promise<string | null> {
+  const prisma = app.get(PrismaService);
+  const issuedPrescription = await prisma.prescription.findFirst({
+    where: { tenantId, prescriptionNumber: 'RX-000001' },
+    select: { encounterId: true },
+  });
+  if (!issuedPrescription) return null;
+  const shareLink = await runAsMember(
+    prisma,
+    { tenantId, email: doctorEmail },
+    () =>
+      app
+        .get(PrescriptionShareLinkService)
+        .createShareLink(issuedPrescription.encounterId),
+  );
+  return shareLink.url;
 }
 
 /**

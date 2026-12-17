@@ -1,13 +1,18 @@
+import type { ConfigType } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
 import { createHash } from 'node:crypto';
+import { prescriptionSharingConfig } from '../src/config/configuration.js';
 import { createSampleSignaturePng } from '../src/dev/sample-signature-png.js';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
+import { createShareLinkToken } from '../src/modules/encounters/prescriptions/sharing/share-link-token.js';
 import { captureOutput } from './setup/capture-output.js';
 import { createTestApp } from './setup/create-test-app.js';
 import { setPasswords, TEST_PASSWORD } from './support/auth.js';
 import { createOwnerClient, resetTenancyData } from './support/db.js';
+import { deliverMail, mailbox } from './support/mail.js';
+import { readPdf } from './support/pdf-reader.js';
 import type { ResettableThrottlerStorage } from './support/resettable-throttler-storage.js';
 import { bearer } from './support/test-authenticator.js';
 import { TestClock } from './support/test-clock.js';
@@ -327,6 +332,24 @@ describe('prescriptions (real PostgreSQL)', () => {
   };
   const printPrescription = (id: string, token = asDoctor()) =>
     send('get', `/encounters/${id}/prescription/print`, undefined, token);
+  /** Reads a PDF answer's bytes into `body` as a Buffer (a JSON error stays JSON). */
+  const readBinaryBody = (pending: request.Test) =>
+    pending.buffer(true).parse((res, done) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => {
+        const bytes = Buffer.concat(chunks);
+        const isJson = String(res.headers['content-type']).includes('json');
+        done(null, isJson ? JSON.parse(bytes.toString('utf8')) : bytes);
+      });
+    });
+  /** The PDF route; a PDF answer's bytes are in `body` as a Buffer. */
+  const downloadPrescriptionPdf = (id: string, token = asDoctor()) =>
+    readBinaryBody(
+      http()
+        .get(`${API}/encounters/${id}/prescription/pdf`)
+        .set('Authorization', token),
+    );
   const TEMPLATE = {
     headerLines: ['Diplomate, Philippine Academy of Family Physicians'],
     footerNote: 'Please bring this prescription on your next visit.',
@@ -1091,6 +1114,7 @@ describe('prescriptions (real PostgreSQL)', () => {
           signature: null,
           signatureLine: 'none',
         },
+        verificationUrl: null,
       });
       expect(await auditRows('encounter.prescription_printed')).toEqual([
         expect.objectContaining({
@@ -1240,6 +1264,786 @@ describe('prescriptions (real PostgreSQL)', () => {
       });
       await prescribed(draftB.id, { items: [PARACETAMOL] }, tokenB);
       expectError(await printPrescription(draftB.id), 404, 'NOT_FOUND');
+    });
+  });
+
+  describe('the PDF (5.5d-1)', () => {
+    const issuedPrescription = async () => {
+      const profileId = await giveDoctorASchedule();
+      await putTemplate(profileId, { ...TEMPLATE, version: 0 }).expect(200);
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id);
+      await sign(draft.id, saved.version).expect(200);
+      return { encounterId: draft.id, profileId };
+    };
+
+    it('downloads an issued prescription as a PDF of its snapshot, never cached, and logs the read', async () => {
+      const { encounterId } = await issuedPrescription();
+      const res = await downloadPrescriptionPdf(encounterId).expect(200);
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect(res.headers['content-disposition']).toBe(
+        'attachment; filename="RX-000001.pdf"',
+      );
+      expect(res.headers['cache-control']).toBe('no-store');
+      const pdfBytes = res.body as Buffer;
+      expect(pdfBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+
+      const pdf = await readPdf(pdfBytes);
+      expect(pdf.pages[0]!.widthPt).toBeCloseTo(419.53, 0); // the template's A5
+      for (const expected of [
+        'RX-000001',
+        'clinic-a Clinic',
+        'Dr. a-doctor@example.com',
+        'Diplomate, Philippine Academy of Family Physicians',
+        'Mon–Fri 9:00 AM–12:00 PM',
+        'Juana Santos PatientMarker',
+        'Amoxicillin',
+        '(Amoxil)',
+        'Paracetamol',
+        'PRC No. 0123456',
+        'PTR No. PTR-2026-77',
+      ]) {
+        expect(pdf.text).toContain(expected);
+      }
+      expect(pdf.pages.at(-1)!.imageCount).toBe(1); // the stored signature
+
+      expect(await auditRows('encounter.prescription_pdf_downloaded')).toEqual([
+        expect.objectContaining({
+          tenantId: a.tenantId,
+          entityType: 'encounter',
+          entityId: encounterId,
+          actorMembershipId: member('a-doctor@example.com'),
+        }),
+      ]);
+    });
+
+    it('gives the same pages whatever changes after issuing', async () => {
+      const { encounterId, profileId } = await issuedPrescription();
+      const before = await readPdf(
+        (await downloadPrescriptionPdf(encounterId).expect(200)).body as Buffer,
+      );
+      await putTemplate(profileId, {
+        ...TEMPLATE,
+        headerLines: [],
+        paperSize: 'letter',
+        version: 1,
+      }).expect(200);
+      await owner.practitionerProfile.update({
+        where: { id: profileId },
+        data: { displayName: 'Renamed' },
+      });
+      clock.setTime('2026-12-20T01:00:00.000Z');
+      const after = await readPdf(
+        (await downloadPrescriptionPdf(encounterId).expect(200)).body as Buffer,
+      );
+      expect(after.pages).toEqual(before.pages);
+    });
+
+    it('is for issued prescriptions only, not voided, and for clinical roles only', async () => {
+      const draft = await draftFor();
+      expectError(await downloadPrescriptionPdf(draft.id), 404, 'NOT_FOUND');
+      expectError(await downloadPrescriptionPdf(MISSING), 404, 'NOT_FOUND');
+      const saved = await prescribed(draft.id);
+      expectError(
+        await downloadPrescriptionPdf(draft.id),
+        409,
+        'PRESCRIPTION_NOT_ISSUED',
+      );
+      for (const email of [
+        'a-recep@example.com',
+        'a-admin@example.com',
+        'a-owner@example.com',
+      ]) {
+        expectError(
+          await downloadPrescriptionPdf(draft.id, as(a, email)),
+          403,
+          'FORBIDDEN',
+        );
+      }
+      await send(
+        'post',
+        `/encounters/${draft.id}/void`,
+        { version: saved.version, reason: 'Wrong patient' },
+        asDoctor(),
+      ).expect(200);
+      expectError(await downloadPrescriptionPdf(draft.id), 409, 'CONFLICT');
+      expect(
+        await auditRows('encounter.prescription_pdf_downloaded'),
+      ).toHaveLength(0);
+    });
+
+    it('the nurse downloads it too', async () => {
+      const { encounterId } = await issuedPrescription();
+      const res = await downloadPrescriptionPdf(encounterId, asNurse()).expect(
+        200,
+      );
+      expect(res.headers['content-type']).toBe('application/pdf');
+    });
+
+    it('a download that cannot be logged fails and returns no PDF', async () => {
+      const { encounterId } = await issuedPrescription();
+      await owner.$executeRawUnsafe(
+        `REVOKE INSERT ON audit_logs FROM doctayo_app`,
+      );
+      try {
+        const res = await downloadPrescriptionPdf(encounterId);
+        expectError(res, 500, 'INTERNAL_ERROR');
+        expect(res.headers['content-type']).toMatch(/json/);
+      } finally {
+        await owner.$executeRawUnsafe(
+          `GRANT INSERT ON audit_logs TO doctayo_app`,
+        );
+      }
+    });
+
+    it('another clinic’s prescription is NOT_FOUND', async () => {
+      const tokenB = asDoctorB();
+      const draftB = await draftFor({
+        clinic: b,
+        doctorEmail: 'b-doctor@example.com',
+        token: tokenB,
+      });
+      const savedB = await prescribed(
+        draftB.id,
+        { items: [PARACETAMOL] },
+        tokenB,
+      );
+      await sign(draftB.id, savedB.version, tokenB).expect(200);
+      expectError(await downloadPrescriptionPdf(draftB.id), 404, 'NOT_FOUND');
+    });
+  });
+
+  describe('email to the patient (5.5d-2)', () => {
+    const PATIENT_EMAIL = 'juana.patient@example.com';
+    const emailPrescription = (
+      id: string,
+      body: object = {},
+      token = asDoctor(),
+    ) => send('post', `/encounters/${id}/prescription/email`, body, token);
+    const issuedPrescription = async () => {
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id);
+      await sign(draft.id, saved.version).expect(200);
+      return draft.id;
+    };
+    const queuedPrescriptionMails = () =>
+      owner.$queryRawUnsafe<{ payload: unknown }[]>(
+        `SELECT payload FROM nest_outbox.messages WHERE topic = 'mail.prescription'`,
+      );
+    const giveThePatientAnEmail = () =>
+      owner.patient.update({
+        where: { id: a.patientId },
+        data: { email: PATIENT_EMAIL },
+      });
+
+    beforeEach(() => {
+      mailbox(app).clear();
+    });
+
+    it('emails the issued prescription to the patient, the PDF attached and no medicine in the text, and logs it', async () => {
+      await giveThePatientAnEmail();
+      const encounterId = await issuedPrescription();
+      const res = await emailPrescription(encounterId).expect(202);
+      expect(res.body).toEqual({ data: { queuedAt: NOW, to: PATIENT_EMAIL } });
+      expect(res.headers['cache-control']).toBe('no-store');
+
+      // Queued with ids and the address only: no PDF and no medicine.
+      const queued = await queuedPrescriptionMails();
+      expect(queued).toHaveLength(1);
+      const queuedText = JSON.stringify(queued[0]!.payload);
+      expect(queuedText).toContain(PATIENT_EMAIL);
+      expect(queuedText).not.toMatch(/Amoxicillin|Paracetamol|JVBER/);
+      mailbox(app).assertNotSent();
+
+      await deliverMail(app);
+      expect(mailbox(app).mails).toHaveLength(1);
+      const mail = mailbox(app).assertSent({ to: PATIENT_EMAIL });
+      expect(mail.subject).toBe(
+        'Your prescription from clinic-a Clinic (RX-000001)',
+      );
+      expect(mail.from.name).toBe('clinic-a Clinic');
+      expect(mail.from.address).not.toBe('clinic-a@clinic.test');
+      expect(mail.message.replyTo).toEqual([
+        expect.objectContaining({ address: 'clinic-a@clinic.test' }),
+      ]);
+      for (const body of [mail.html!, mail.text!]) {
+        expect(body).toContain('clinic-a Clinic');
+        expect(body).toContain('Dr. a-doctor@example.com');
+        expect(body).toContain('December 7, 2026');
+        expect(body).toContain('RX-000001');
+        expect(body).not.toMatch(/Amoxicillin|Amoxil|Paracetamol|capsule/);
+      }
+
+      expect(mail.attachments).toHaveLength(1);
+      const attachment = mail.attachment('RX-000001.pdf');
+      expect(attachment.contentType).toBe('application/pdf');
+      const pdf = await readPdf(Buffer.from(attachment.content));
+      expect(pdf.text).toContain('RX-000001');
+      expect(pdf.text).toContain('Amoxicillin');
+      expect(pdf.pages.at(-1)!.imageCount).toBe(1);
+
+      const auditEntries = await auditRows('encounter.prescription_emailed');
+      expect(auditEntries).toEqual([
+        expect.objectContaining({
+          tenantId: a.tenantId,
+          entityType: 'encounter',
+          entityId: encounterId,
+          actorMembershipId: member('a-doctor@example.com'),
+          changedFields: ['patientEmail'],
+        }),
+      ]);
+      expect(JSON.stringify(auditEntries)).not.toContain(PATIENT_EMAIL);
+    });
+
+    it('sends to another address with a personal message above the text, and records both by name only', async () => {
+      await giveThePatientAnEmail();
+      const encounterId = await issuedPrescription();
+      const res = await emailPrescription(encounterId, {
+        to: 'Carer.Of.Juana@Example.com',
+        message: 'Hello <b>Juana</b>, here is your prescription.',
+      }).expect(202);
+      expect(res.body.data.to).toBe('carer.of.juana@example.com');
+
+      await deliverMail(app);
+      const mail = mailbox(app).assertSent({
+        to: 'carer.of.juana@example.com',
+      });
+      mailbox(app).assertNotSent({ to: PATIENT_EMAIL });
+      expect(mail.html).toContain(
+        'Hello &lt;b&gt;Juana&lt;/b&gt;, here is your prescription.',
+      );
+      expect(mail.html!.indexOf('Hello &lt;b&gt;')).toBeLessThan(
+        mail.html!.indexOf('Dr. a-doctor@example.com'),
+      );
+      const [auditEntry] = await auditRows('encounter.prescription_emailed');
+      expect(auditEntry!.changedFields).toEqual(['otherEmail', 'message']);
+      expect(JSON.stringify(auditEntry)).not.toMatch(/carer|Hello/i);
+    });
+
+    it('needs an address, a valid one, and a short message; nothing is queued on a refusal', async () => {
+      const encounterId = await issuedPrescription();
+      expectError(
+        await emailPrescription(encounterId),
+        422,
+        'PATIENT_EMAIL_MISSING',
+      );
+      expectError(
+        await emailPrescription(encounterId, { to: 'not-an-address' }),
+        400,
+        'VALIDATION_FAILED',
+      );
+      expectError(
+        await emailPrescription(encounterId, {
+          to: 'carer@example.com',
+          message: 'x'.repeat(501),
+        }),
+        400,
+        'VALIDATION_FAILED',
+      );
+      await emailPrescription(encounterId, {
+        to: 'carer@example.com',
+        message: 'x'.repeat(500),
+      }).expect(202);
+      expect(await queuedPrescriptionMails()).toHaveLength(1);
+      expect(await auditRows('encounter.prescription_emailed')).toHaveLength(1);
+    });
+
+    it('the same Idempotency-Key twice sends one email', async () => {
+      await giveThePatientAnEmail();
+      const encounterId = await issuedPrescription();
+      const key = '6f0c1b9e-2d4a-4f7e-8c3b-5a9d1e2f3a4b';
+      const first = await emailPrescription(encounterId)
+        .set('Idempotency-Key', key)
+        .expect(202);
+      clock.advance(60_000);
+      const second = await emailPrescription(encounterId)
+        .set('Idempotency-Key', key)
+        .expect(202);
+      expect(second.body).toEqual(first.body);
+      await deliverMail(app);
+      expect(mailbox(app).mails).toHaveLength(1);
+      expect(await auditRows('encounter.prescription_emailed')).toHaveLength(1);
+    });
+
+    it('an email that cannot be logged is not queued and never sent', async () => {
+      await giveThePatientAnEmail();
+      const encounterId = await issuedPrescription();
+      await owner.$executeRawUnsafe(
+        `REVOKE INSERT ON audit_logs FROM doctayo_app`,
+      );
+      try {
+        expectError(
+          await emailPrescription(encounterId),
+          500,
+          'INTERNAL_ERROR',
+        );
+      } finally {
+        await owner.$executeRawUnsafe(
+          `GRANT INSERT ON audit_logs TO doctayo_app`,
+        );
+      }
+      expect(await queuedPrescriptionMails()).toHaveLength(0);
+      await deliverMail(app);
+      mailbox(app).assertNotSent();
+    });
+
+    it('allows 20 emails per user every hour', async () => {
+      await giveThePatientAnEmail();
+      const encounterId = await issuedPrescription();
+      for (let attempt = 0; attempt < 20; attempt++) {
+        await emailPrescription(encounterId).expect(202);
+      }
+      const limited = await emailPrescription(encounterId);
+      expectError(limited, 429, 'RATE_LIMITED');
+      expect(limited.headers['retry-after']).toBeDefined();
+      // Another user has their own allowance.
+      await emailPrescription(encounterId, {}, asNurse()).expect(202);
+    });
+
+    it('is for issued prescriptions only, not voided, and for clinical roles only', async () => {
+      await giveThePatientAnEmail();
+      const draft = await draftFor();
+      expectError(await emailPrescription(draft.id), 404, 'NOT_FOUND');
+      expectError(await emailPrescription(MISSING), 404, 'NOT_FOUND');
+      const saved = await prescribed(draft.id);
+      expectError(
+        await emailPrescription(draft.id),
+        409,
+        'PRESCRIPTION_NOT_ISSUED',
+      );
+      for (const email of [
+        'a-recep@example.com',
+        'a-admin@example.com',
+        'a-owner@example.com',
+      ]) {
+        expectError(
+          await emailPrescription(draft.id, {}, as(a, email)),
+          403,
+          'FORBIDDEN',
+        );
+      }
+      await send(
+        'post',
+        `/encounters/${draft.id}/void`,
+        { version: saved.version, reason: 'Wrong patient' },
+        asDoctor(),
+      ).expect(200);
+      expectError(await emailPrescription(draft.id), 409, 'CONFLICT');
+      expect(await queuedPrescriptionMails()).toHaveLength(0);
+      expect(await auditRows('encounter.prescription_emailed')).toHaveLength(0);
+    });
+
+    it('the nurse sends it too', async () => {
+      await giveThePatientAnEmail();
+      const encounterId = await issuedPrescription();
+      await emailPrescription(encounterId, {}, asNurse()).expect(202);
+      await deliverMail(app);
+      mailbox(app).assertSent({ to: PATIENT_EMAIL });
+    });
+
+    it('has no Reply-To when the prescription was issued without a clinic email', async () => {
+      await giveThePatientAnEmail();
+      await owner.tenant.update({
+        where: { id: a.tenantId },
+        data: { contactEmail: null },
+      });
+      const encounterId = await issuedPrescription();
+      // Set after issuing: the issued prescription keeps what it was issued with.
+      await owner.tenant.update({
+        where: { id: a.tenantId },
+        data: { contactEmail: 'later@clinic.test' },
+      });
+      await emailPrescription(encounterId).expect(202);
+      await deliverMail(app);
+      const mail = mailbox(app).assertSent({ to: PATIENT_EMAIL });
+      expect(mail.message.replyTo).toEqual([]);
+      expect(mail.from.name).toBe('clinic-a Clinic');
+    });
+
+    it('another clinic’s prescription is NOT_FOUND and nothing is sent', async () => {
+      const tokenB = asDoctorB();
+      const draftB = await draftFor({
+        clinic: b,
+        doctorEmail: 'b-doctor@example.com',
+        token: tokenB,
+      });
+      const savedB = await prescribed(
+        draftB.id,
+        { items: [PARACETAMOL] },
+        tokenB,
+      );
+      await sign(draftB.id, savedB.version, tokenB).expect(200);
+      expectError(
+        await emailPrescription(draftB.id, { to: 'carer@example.com' }),
+        404,
+        'NOT_FOUND',
+      );
+      expect(await queuedPrescriptionMails()).toHaveLength(0);
+    });
+  });
+
+  describe('share links (5.5d-3)', () => {
+    const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+    const shareLinkPath = (id: string) =>
+      `/encounters/${id}/prescription/share-link`;
+    const createShareLink = (id: string, token = asDoctor()) =>
+      send('post', shareLinkPath(id), undefined, token);
+    const getShareLink = (id: string, token = asDoctor()) =>
+      send('get', shareLinkPath(id), undefined, token);
+    const revokeShareLink = (id: string, token = asDoctor()) =>
+      send('delete', shareLinkPath(id), undefined, token);
+    const openPublic = (linkToken: string) =>
+      http().get(`${API}/public/prescriptions/${linkToken}`);
+    const downloadPublicPdf = (linkToken: string) =>
+      readBinaryBody(
+        http().get(`${API}/public/prescriptions/${linkToken}/pdf`),
+      );
+    const tokenOf = (url: string) => url.split('/rx/')[1]!;
+    /** A token with a valid MAC for a link that does not exist. */
+    const createShareLinkTokenForUnknownLink = () =>
+      createShareLinkToken({
+        linkId: MISSING,
+        secret: app.get<ConfigType<typeof prescriptionSharingConfig>>(
+          prescriptionSharingConfig.KEY,
+        ).linkSecret,
+      });
+    const issuedPrescription = async () => {
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id);
+      await sign(draft.id, saved.version).expect(200);
+      return draft.id;
+    };
+    const createdLink = async (encounterId: string) =>
+      (await createShareLink(encounterId).expect(201)).body.data as {
+        url: string;
+        expiresAt: string;
+        createdAt: string;
+      };
+    const storedLinks = () =>
+      owner.prescriptionShareLink.findMany({ orderBy: { createdAt: 'asc' } });
+    /** A 404 body without its request id, to compare one 404 with another. */
+    const notFoundShape = (res: {
+      status: number;
+      body: { error: object };
+    }) => {
+      expect(res.status).toBe(404);
+      const { requestId: _requestId, ...shape } = res.body.error as {
+        requestId?: string;
+      };
+      return shape;
+    };
+
+    it('creates one link for an issued prescription, answers the same active link again, and logs the creation', async () => {
+      const encounterId = await issuedPrescription();
+      expect((await getShareLink(encounterId).expect(200)).body).toEqual({
+        data: null,
+      });
+      const created = await createShareLink(encounterId).expect(201);
+      expect(created.headers['cache-control']).toBe('no-store');
+      const link = created.body.data;
+      expect(link).toEqual({
+        url: expect.stringMatching(/\/rx\/[A-Za-z0-9_-]{43}$/),
+        createdAt: NOW,
+        expiresAt: new Date(Date.parse(NOW) + THIRTY_DAYS_MS).toISOString(),
+      });
+      clock.advance(60_000);
+      expect(
+        (await createShareLink(encounterId).expect(201)).body.data,
+      ).toEqual(link);
+      expect((await getShareLink(encounterId).expect(200)).body.data).toEqual(
+        link,
+      );
+      const rows = await storedLinks();
+      expect(rows).toHaveLength(1);
+      // Nothing stored is enough to rebuild the URL.
+      expect(JSON.stringify(rows)).not.toContain(tokenOf(link.url));
+      expect(
+        await auditRows('encounter.prescription_share_link_created'),
+      ).toEqual([
+        expect.objectContaining({
+          tenantId: a.tenantId,
+          entityType: 'encounter',
+          entityId: encounterId,
+          actorMembershipId: member('a-doctor@example.com'),
+        }),
+      ]);
+    });
+
+    it('opens the issued prescription without signing in, never cached or indexed, and logs the open without an IP', async () => {
+      const encounterId = await issuedPrescription();
+      const link = await createdLink(encounterId);
+      const res = await openPublic(tokenOf(link.url)).expect(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.headers['x-robots-tag']).toBe('noindex');
+      expect(res.headers['referrer-policy']).toBe('no-referrer');
+      expect(res.body.data).toMatchObject({
+        status: 'valid',
+        expiresAt: link.expiresAt,
+        prescription: {
+          isDraft: false,
+          prescriptionNumber: 'RX-000001',
+          verificationUrl: link.url,
+          header: expect.objectContaining({ clinicName: 'clinic-a Clinic' }),
+          patient: expect.objectContaining({
+            fullName: 'Juana Santos PatientMarker',
+          }),
+          items: [
+            expect.objectContaining({ genericName: 'Amoxicillin' }),
+            expect.objectContaining({ genericName: 'Paracetamol' }),
+          ],
+        },
+      });
+      const [linkRow] = await storedLinks();
+      expect(await auditRows('prescription.share_link_opened')).toEqual([
+        expect.objectContaining({
+          tenantId: a.tenantId,
+          entityType: 'prescription_share_link',
+          entityId: linkRow!.id,
+          actorUserId: null,
+          actorMembershipId: null,
+          ip: null,
+        }),
+      ]);
+    });
+
+    it('downloads the PDF from the link, with the verification QR, and logs the download without an actor', async () => {
+      const encounterId = await issuedPrescription();
+      const link = await createdLink(encounterId);
+      const res = await downloadPublicPdf(tokenOf(link.url)).expect(200);
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect(res.headers['content-disposition']).toBe(
+        'attachment; filename="RX-000001.pdf"',
+      );
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.headers['x-robots-tag']).toBe('noindex');
+      const pdf = await readPdf(res.body as Buffer);
+      expect(pdf.text).toContain('RX-000001');
+      expect(pdf.text).toContain('Scan to verify');
+      expect(pdf.pages.at(-1)!.imageCount).toBe(2); // the signature and the QR
+      expect(await auditRows('encounter.prescription_pdf_downloaded')).toEqual([
+        expect.objectContaining({
+          tenantId: a.tenantId,
+          entityId: encounterId,
+          actorUserId: null,
+          actorMembershipId: null,
+          ip: null,
+        }),
+      ]);
+    });
+
+    it('the signed-in PDF and print document carry the QR only while a link is active', async () => {
+      const encounterId = await issuedPrescription();
+      const imageCountOfPdf = async () =>
+        (
+          await readPdf(
+            (await downloadPrescriptionPdf(encounterId).expect(200))
+              .body as Buffer,
+          )
+        ).pages.at(-1)!.imageCount;
+      const verificationUrl = async () =>
+        (await printPrescription(encounterId).expect(200)).body.data
+          .verificationUrl;
+      expect(await imageCountOfPdf()).toBe(1);
+      expect(await verificationUrl()).toBeNull();
+      const link = await createdLink(encounterId);
+      expect(await imageCountOfPdf()).toBe(2);
+      expect(await verificationUrl()).toBe(link.url);
+      await revokeShareLink(encounterId).expect(200);
+      expect(await imageCountOfPdf()).toBe(1);
+      expect(await verificationUrl()).toBeNull();
+    });
+
+    it('revoking ends the link at once; a new link has a new URL', async () => {
+      const encounterId = await issuedPrescription();
+      const first = await createdLink(encounterId);
+      const revoked = await revokeShareLink(encounterId).expect(200);
+      expect(revoked.body).toEqual({ data: null });
+      expect(
+        (await getShareLink(encounterId).expect(200)).body.data,
+      ).toBeNull();
+      notFoundShape(await openPublic(tokenOf(first.url)));
+      notFoundShape(await downloadPublicPdf(tokenOf(first.url)));
+      expectError(await revokeShareLink(encounterId), 404, 'NOT_FOUND');
+      const second = await createdLink(encounterId);
+      expect(second.url).not.toBe(first.url);
+      await openPublic(tokenOf(second.url)).expect(200);
+      const [revokedRow] = await storedLinks();
+      expect(revokedRow).toMatchObject({
+        revokedAt: new Date(NOW),
+        revokedByMembershipId: member('a-doctor@example.com'),
+      });
+      expect(
+        await auditRows('encounter.prescription_share_link_revoked'),
+      ).toEqual([
+        expect.objectContaining({
+          entityType: 'encounter',
+          entityId: encounterId,
+          actorMembershipId: member('a-doctor@example.com'),
+        }),
+      ]);
+    });
+
+    it('an expired link answers like an unknown one; a new link can then be made', async () => {
+      const encounterId = await issuedPrescription();
+      const link = await createdLink(encounterId);
+      const unknownShape = notFoundShape(
+        await openPublic(createShareLinkTokenForUnknownLink()),
+      );
+      clock.setTime(new Date(Date.parse(NOW) + THIRTY_DAYS_MS - 1000));
+      await openPublic(tokenOf(link.url)).expect(200);
+      clock.setTime(new Date(Date.parse(NOW) + THIRTY_DAYS_MS));
+      expect(notFoundShape(await openPublic(tokenOf(link.url)))).toEqual(
+        unknownShape,
+      );
+      expect(
+        (await getShareLink(encounterId).expect(200)).body.data,
+      ).toBeNull();
+      expectError(await revokeShareLink(encounterId), 404, 'NOT_FOUND');
+      const renewed = await createdLink(encounterId);
+      expect(renewed.url).not.toBe(link.url);
+      expect(await storedLinks()).toHaveLength(2);
+    });
+
+    it('an unknown, malformed or forged token, a revoked link and a suspended clinic all get the same 404', async () => {
+      const encounterId = await issuedPrescription();
+      const link = await createdLink(encounterId);
+      const linkToken = tokenOf(link.url);
+      const unknownShape = notFoundShape(
+        await openPublic(createShareLinkTokenForUnknownLink()),
+      );
+      const forgedToken =
+        linkToken.slice(0, -1) + (linkToken.at(-1) === 'A' ? 'B' : 'A');
+      for (const badToken of [
+        'abc',
+        'A'.repeat(43),
+        forgedToken,
+        'A'.repeat(500),
+      ]) {
+        expect(notFoundShape(await openPublic(badToken)), badToken).toEqual(
+          unknownShape,
+        );
+        expect(notFoundShape(await downloadPublicPdf(badToken))).toEqual(
+          unknownShape,
+        );
+      }
+      await owner.tenant.update({
+        where: { id: a.tenantId },
+        data: { status: 'suspended' },
+      });
+      expect(notFoundShape(await openPublic(linkToken))).toEqual(unknownShape);
+      expect(notFoundShape(await downloadPublicPdf(linkToken))).toEqual(
+        unknownShape,
+      );
+      expect(await auditRows('prescription.share_link_opened')).toHaveLength(0);
+    });
+
+    it('a voided draft’s prescription gets no link (only a draft can be voided, so an issued prescription stays shareable)', async () => {
+      const draft = await draftFor();
+      const saved = await prescribed(draft.id);
+      await send(
+        'post',
+        `/encounters/${draft.id}/void`,
+        { version: saved.version, reason: 'Wrong patient' },
+        asDoctor(),
+      ).expect(200);
+      expectError(await createShareLink(draft.id), 409, 'CONFLICT');
+      expectError(await getShareLink(draft.id), 409, 'CONFLICT');
+      expect(await storedLinks()).toHaveLength(0);
+    });
+
+    it('is for issued prescriptions only, and for clinical roles only', async () => {
+      const draft = await draftFor();
+      expectError(await createShareLink(draft.id), 404, 'NOT_FOUND');
+      expectError(await createShareLink(MISSING), 404, 'NOT_FOUND');
+      await prescribed(draft.id);
+      expectError(
+        await createShareLink(draft.id),
+        409,
+        'PRESCRIPTION_NOT_ISSUED',
+      );
+      for (const email of [
+        'a-recep@example.com',
+        'a-admin@example.com',
+        'a-owner@example.com',
+      ]) {
+        for (const call of [createShareLink, getShareLink, revokeShareLink]) {
+          expectError(await call(draft.id, as(a, email)), 403, 'FORBIDDEN');
+        }
+      }
+      expect(await storedLinks()).toHaveLength(0);
+    });
+
+    it('the nurse creates, reads and revokes a link too', async () => {
+      const encounterId = await issuedPrescription();
+      await createShareLink(encounterId, asNurse()).expect(201);
+      await getShareLink(encounterId, asNurse()).expect(200);
+      await revokeShareLink(encounterId, asNurse()).expect(200);
+    });
+
+    it('two creates at the same moment make one link and answer it twice', async () => {
+      const encounterId = await issuedPrescription();
+      const [first, second] = await Promise.all([
+        createShareLink(encounterId),
+        createShareLink(encounterId),
+      ]);
+      expect([first.status, second.status]).toEqual([201, 201]);
+      expect(second.body.data.url).toBe(first.body.data.url);
+      expect(await storedLinks()).toHaveLength(1);
+    });
+
+    it('another clinic’s prescription is NOT_FOUND, and its link opens only its own', async () => {
+      const tokenB = asDoctorB();
+      const draftB = await draftFor({
+        clinic: b,
+        doctorEmail: 'b-doctor@example.com',
+        token: tokenB,
+      });
+      const savedB = await prescribed(
+        draftB.id,
+        { items: [PARACETAMOL] },
+        tokenB,
+      );
+      await sign(draftB.id, savedB.version, tokenB).expect(200);
+      for (const call of [createShareLink, getShareLink, revokeShareLink]) {
+        expectError(await call(draftB.id), 404, 'NOT_FOUND');
+      }
+      const linkB = (await createShareLink(draftB.id, tokenB).expect(201)).body
+        .data as { url: string };
+      const opened = await openPublic(tokenOf(linkB.url)).expect(200);
+      expect(opened.body.data.prescription.header.clinicName).toBe(
+        'clinic-b Clinic',
+      );
+    });
+
+    it('allows 30 public requests per minute from one address', async () => {
+      const encounterId = await issuedPrescription();
+      const linkToken = tokenOf((await createdLink(encounterId)).url);
+      for (let attempt = 0; attempt < 30; attempt++) {
+        await openPublic(linkToken).expect(200);
+      }
+      const limited = await openPublic(linkToken);
+      expectError(limited, 429, 'RATE_LIMITED');
+      expect(limited.headers['retry-after']).toBeDefined();
+    });
+
+    it('never writes the token to the logs', async () => {
+      const encounterId = await issuedPrescription();
+      const linkToken = tokenOf((await createdLink(encounterId)).url);
+      const forgedToken = `${linkToken.slice(0, 42)}${linkToken.at(-1) === 'A' ? 'B' : 'A'}`;
+      const capture = captureOutput();
+      try {
+        await openPublic(linkToken).expect(200);
+        await downloadPublicPdf(linkToken).expect(200);
+        await openPublic(forgedToken).expect(404);
+        await downloadPublicPdf(forgedToken).expect(404);
+      } finally {
+        capture.restore();
+      }
+      const logged = capture.text();
+      expect(logged).toContain('/public/prescriptions/');
+      expect(logged).not.toContain(linkToken);
+      expect(logged).not.toContain(forgedToken);
+      expect(logged).not.toContain(linkToken.slice(0, 22));
     });
   });
 

@@ -43,6 +43,13 @@ export const REDACTED_KEYS = [
   'philhealthNumber',
 ] as const;
 
+/**
+ * Paths Observe never traces: a share link's token is in the path and is a
+ * credential (plans/04-prescription-sharing §8), so the URL must not leave
+ * the process.
+ */
+const UNTRACED_PATH = /\/public\/prescriptions\//;
+
 /** Headers that may be recorded with a failed request (never auth or cookies). */
 export const CAPTURED_HEADERS = [
   'accept',
@@ -75,6 +82,8 @@ export function buildObserveOptions(
       capture: { body: false, headers: [...CAPTURED_HEADERS] },
       // Search terms and identifiers in query strings can be patient data.
       queryParamsObfuscateRegex: /^(q|search|name|email|phone|birthDate)$/i,
+      ignore: (req: { originalUrl?: string; url?: string; path?: string }) =>
+        UNTRACED_PATH.test(req.originalUrl ?? req.url ?? req.path ?? ''),
     },
   };
 }

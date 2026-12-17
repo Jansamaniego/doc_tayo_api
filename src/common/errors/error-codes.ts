@@ -181,6 +181,17 @@ export const ERROR_CODES = {
     message:
       "The doctor's profile lacks details a prescription must show. Complete the profile before signing.",
   },
+  // --- Added in Phase 5.5d (sharing prescriptions, plans/04-prescription-sharing.md §6) ---
+  PRESCRIPTION_NOT_ISSUED: {
+    status: HttpStatus.CONFLICT,
+    message:
+      'This prescription is not issued yet. Sign the consultation first.',
+  },
+  PATIENT_EMAIL_MISSING: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message:
+      'This patient has no email address. Add one to the patient, or enter the address to send to.',
+  },
   // --- Reserved: cataloged now so the contract is stable; no producer yet ---
   CONFLICT: {
     status: HttpStatus.CONFLICT,

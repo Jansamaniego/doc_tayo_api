@@ -35,6 +35,11 @@ try {
     `  Practitioners: ${DEV_SEED.doctorEmail} and, in ${DEV_SEED.secondClinicName}, ${DEV_SEED.multiClinicEmail}, each with a weekly schedule`,
     `  Also:          services in both clinics, appointments for today and tomorrow, today's consultations (a nurse's draft, a signed and amended one with an issued prescription), ${DEV_SEED.doctorEmail}'s prescription template and sample signature, clinical summaries for four Sunrise patients`,
     `  Password:      ${DEV_SEED.password}`,
+    ...(result.prescriptionShareUrl
+      ? [
+          `  Share link:    ${result.prescriptionShareUrl}  (RX-000001, opens without signing in for 30 days)`,
+        ]
+      : []),
     '',
     'These accounts exist only on the database you just seeded.',
   ];

@@ -624,10 +624,34 @@ describe('development seed (real PostgreSQL)', () => {
         await owner.prescriptionItem.count(),
         await owner.prescriptionTemplate.count(),
         await owner.practitionerSignature.count(),
+        await owner.prescriptionShareLink.count(),
       ];
       const first = await counts();
       await seedDev(app);
       expect(await counts()).toEqual(first);
+    });
+
+    it('gives the issued RX-000001 an active share link and answers its URL, which opens the prescription', async () => {
+      const { prescriptionShareUrl } = await seedDev(app);
+      const [link] = await owner.prescriptionShareLink.findMany({
+        include: { prescription: true },
+      });
+      expect(link).toMatchObject({
+        revokedAt: null,
+        prescription: { prescriptionNumber: 'RX-000001' },
+      });
+      expect(prescriptionShareUrl).toMatch(/\/rx\/[A-Za-z0-9_-]{43}$/);
+      const opened = await request(app.getHttpServer())
+        .get(
+          `/api/v1/public/prescriptions/${prescriptionShareUrl!.split('/rx/')[1]}`,
+        )
+        .expect(200);
+      expect(opened.body.data.prescription.prescriptionNumber).toBe(
+        'RX-000001',
+      );
+      expect((await seedDev(app)).prescriptionShareUrl).toBe(
+        prescriptionShareUrl,
+      );
     });
 
     it('the doctor reads the signed consultation through the API', async () => {

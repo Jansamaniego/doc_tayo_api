@@ -249,6 +249,10 @@ The history row already carries the chief complaint and all diagnoses, which [`0
 | `PUT /encounters/:encounterId/prescription` | `encounters.document` | Replaces the item list (`[{ genericName, brandName?, strength?, dosageForm?, quantity?, instructions, duration? }]`, 1–30 items) and notes; only while `draft`. |
 | `DELETE /encounters/:encounterId/prescription` | `encounters.document` | Only while `draft`. |
 | `GET /encounters/:encounterId/prescription/print` | `encounters.read` | The print document: a draft preview without signature or number, or the signed snapshot with the signature. **Logged.** |
+| `GET /encounters/:encounterId/prescription/pdf` | `encounters.read` | The issued prescription as a PDF, for sharing and download (5.5d-1, [`04-prescription-sharing.md`](04-prescription-sharing.md), ADR-0021). A draft is `409 PRESCRIPTION_NOT_ISSUED`. **Logged.** |
+| `POST`/`GET`/`DELETE /encounters/:encounterId/prescription/share-link` | `encounters.read` | The issued prescription's share link: create (or answer the active one), read, revoke (5.5d-3, ADR-0022). **Creation and revocation logged.** |
+| `GET /public/prescriptions/:token`, `GET /public/prescriptions/:token/pdf` | public (the token) | The shared prescription and its PDF; every refusal `404`; 30 per minute per IP. **Each open logged, without IP.** |
+| `POST /encounters/:encounterId/prescription/email` | `encounters.read` | Emails the issued prescription with the PDF attached, to `to` or the patient's email (5.5d-2). `202`; `422 PATIENT_EMAIL_MISSING`; 20 per user per hour. **Logged** with the queued email in one transaction. |
 
 ### 6.7 Reference data (`modules/reference`) — sub-phase 5.5 (built; ADR-0019)
 

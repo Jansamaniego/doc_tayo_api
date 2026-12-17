@@ -9,6 +9,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsEmail,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -16,6 +17,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { NormalizeEmail } from '../../../common/validation/email.decorator.js';
 import {
   BlankToNull,
   Trim,
@@ -282,9 +284,105 @@ export class PrescriptionPrintDocumentResponse {
   items!: PrescriptionItemResponse[];
   @ApiProperty({ type: String, nullable: true }) notes!: string | null;
   @ApiProperty({ type: PrintFooterResponse }) footer!: PrintFooterResponse;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'The issued prescription\'s active share link, to print as a "scan to verify" QR; null without one, and on a draft or specimen.',
+  })
+  verificationUrl!: string | null;
 }
 
 export class PrescriptionPrintDocumentEnvelope {
   @ApiProperty({ type: PrescriptionPrintDocumentResponse })
   data!: PrescriptionPrintDocumentResponse;
+}
+
+const MAX_EMAIL_LENGTH = 254;
+const MAX_PERSONAL_MESSAGE_LENGTH = 500;
+
+/** `POST /encounters/:encounterId/prescription/email` (plans/04-prescription-sharing §6.2). */
+export class EmailPrescriptionDto {
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: MAX_EMAIL_LENGTH,
+    description:
+      "Where to send it. Defaults to the patient's email; another address (a parent or carer) is allowed and recorded.",
+  })
+  @NormalizeEmail()
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(MAX_EMAIL_LENGTH)
+  to?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: MAX_PERSONAL_MESSAGE_LENGTH,
+    description: 'A short note shown above the standard text.',
+  })
+  @TrimToNull()
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_PERSONAL_MESSAGE_LENGTH)
+  message?: string | null;
+}
+
+export class PrescriptionEmailQueuedResponse {
+  @ApiProperty({ format: 'date-time' }) queuedAt!: string;
+  @ApiProperty({ description: 'The address it was queued for.' }) to!: string;
+}
+
+export class PrescriptionEmailQueuedEnvelope {
+  @ApiProperty({ type: PrescriptionEmailQueuedResponse })
+  data!: PrescriptionEmailQueuedResponse;
+}
+
+export class PrescriptionShareLinkResponse {
+  @ApiProperty({
+    description:
+      'Opens the prescription without signing in, until it expires or is revoked. Share it as text; never log it.',
+  })
+  url!: string;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({ format: 'date-time' }) expiresAt!: string;
+}
+
+export class PrescriptionShareLinkEnvelope {
+  @ApiProperty({ type: PrescriptionShareLinkResponse })
+  data!: PrescriptionShareLinkResponse;
+}
+
+@ApiExtraModels(PrescriptionShareLinkResponse)
+export class OptionalPrescriptionShareLinkEnvelope {
+  // Spelled out: `type` plus `nullable` is emitted as a bare `object` with an `allOf`.
+  @ApiProperty({
+    nullable: true,
+    allOf: [{ $ref: getSchemaPath(PrescriptionShareLinkResponse) }],
+    description: '`null` when the prescription has no active link.',
+  })
+  data!: PrescriptionShareLinkResponse | null;
+}
+
+export class RevokedPrescriptionShareLinkEnvelope {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    enum: [null],
+    description: 'Always `null`: the link no longer opens.',
+  })
+  data!: null;
+}
+
+export class SharedPrescriptionResponse {
+  @ApiProperty({ enum: ['valid'] }) status!: 'valid';
+  @ApiProperty({ format: 'date-time' }) expiresAt!: string;
+  @ApiProperty({ type: PrescriptionPrintDocumentResponse })
+  prescription!: PrescriptionPrintDocumentResponse;
+}
+
+export class SharedPrescriptionEnvelope {
+  @ApiProperty({ type: SharedPrescriptionResponse })
+  data!: SharedPrescriptionResponse;
 }

@@ -4549,6 +4549,442 @@
         ]
       }
     },
+    "/api/v1/encounters/{encounterId}/prescription/pdf": {
+      "get": {
+        "description": "For the device's share sheet (Messenger, Viber, email and any other app) and for downloading. Only a signed consultation's prescription, exactly as it was issued, with the stored signature when it was issued with one. `Content-Disposition` names the file after the prescription number. Logged as a read of the medical record; if the log cannot be written the request fails and returns no PDF.",
+        "operationId": "EncounterPrescriptionController_downloadPdf_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PDF.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation). Also when the consultation has no prescription.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PRESCRIPTION_NOT_ISSUED: the consultation is not signed yet (print the draft from `…/print` instead). CONFLICT: the consultation is voided.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The issued prescription as a PDF",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}/prescription/email": {
+      "post": {
+        "description": "Queues an email with the PDF attached, to `to` or else the patient's email. Sent from the platform's address with the clinic's name shown; replies go to the clinic's email as issued, when there was one. The text names the clinic, the doctor, the date and the number, never a medicine. Only a signed consultation's prescription. Logged (whose address, by name only), in the same transaction as the queued email: if the log cannot be written nothing is sent. 20 emails per user every hour. Send an `Idempotency-Key` so a retry after a timeout does not send twice.",
+        "operationId": "EncounterPrescriptionController_email_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional unique value (a UUID is ideal, 1 to 255 printable ASCII characters). Send the same key when retrying this request after a timeout or a double tap: it is carried out once and the first answer is repeated for 24 hours. The same key with a different body is refused (422 IDEMPOTENCY_KEY_REUSED); while the first request is still running a retry is refused (409 IDEMPOTENCY_KEY_IN_USE, see Retry-After). Only successful requests are remembered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailPrescriptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrescriptionEmailQueuedEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: `to` is not an email address, or `message` is over 500 characters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation). Also when the consultation has no prescription.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PRESCRIPTION_NOT_ISSUED: the consultation is not signed yet. CONFLICT: the consultation is voided. IDEMPOTENCY_KEY_IN_USE: the first request with this key is still running.\n\nIDEMPOTENCY_KEY_IN_USE: the first request with this key is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "PATIENT_EMAIL_MISSING: no `to` and the patient has no email. IDEMPOTENCY_KEY_REUSED: this key was already used with a different request.\n\nIDEMPOTENCY_KEY_REUSED: this key was already used with a different request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED (Retry-After).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Email the issued prescription",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/encounters/{encounterId}/prescription/share-link": {
+      "post": {
+        "description": "A link that opens the issued prescription without signing in, for 30 days: share it as text in any app, or let a pharmacy scan the QR it adds to the PDF and the print document. Answers the active link when there is one, so it is safe to call again. Only a signed consultation's prescription. The URL is never stored; the creation is logged.",
+        "operationId": "EncounterPrescriptionController_createShareLink_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrescriptionShareLinkEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation). Also when the consultation has no prescription.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PRESCRIPTION_NOT_ISSUED: the consultation is not signed yet. CONFLICT: the consultation is voided.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create (or get) the share link",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "get": {
+        "description": "`null` when there is none: never made, revoked or expired.",
+        "operationId": "EncounterPrescriptionController_getShareLink_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptionalPrescriptionShareLinkEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation). Also when the consultation has no prescription.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PRESCRIPTION_NOT_ISSUED: the consultation is not signed yet. CONFLICT: the consultation is voided.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The active share link",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "description": "The link stops opening at once, and the QR leaves the PDF and the print document. A new link (a new URL) can be made afterwards. Logged.",
+        "operationId": "EncounterPrescriptionController_revokeShareLink_v1",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokedPrescriptionShareLinkEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, TENANT_NOT_SELECTED, TENANT_SUSPENDED, TENANT_DEACTIVATED or TENANT_ACCESS_DENIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for another clinic's consultation). Also when there is no active link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PRESCRIPTION_NOT_ISSUED: the consultation is not signed yet. CONFLICT: the consultation is voided.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Revoke the share link",
+        "tags": [
+          "encounters"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/encounters/{encounterId}/prescription": {
       "put": {
         "description": "The whole list (1-30 items, generic name and directions required) and the notes; replaces what was saved before. Only while a draft. Answers with the whole consultation; its `version` has moved on. The prescription is numbered and issued when the consultation is signed.",
@@ -4898,6 +5334,115 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/api/v1/public/prescriptions/{token}": {
+      "get": {
+        "description": "Without signing in: the prescription exactly as issued, with `status: valid` and when the link expires, for the web app's \"verified by the clinic\" page. Each open is logged without the IP address. 30 requests per minute per address.",
+        "operationId": "PublicPrescriptionsController_open_v1",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "description": "The token at the end of the link (`/rx/{token}`).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPrescriptionEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND, the same answer for an unknown, malformed, expired or revoked link, a voided consultation and a clinic that is not active.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED (Retry-After).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Open a shared prescription",
+        "tags": [
+          "public"
+        ],
+        "security": []
+      }
+    },
+    "/api/v1/public/prescriptions/{token}/pdf": {
+      "get": {
+        "description": "Without signing in: the PDF of the issued prescription, with the verification QR. Logged as a download, without the IP address.",
+        "operationId": "PublicPrescriptionsController_downloadPdf_v1",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "description": "The token at the end of the link (`/rx/{token}`).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PDF.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND, the same answer for an unknown, malformed, expired or revoked link, a voided consultation and a clinic that is not active.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED (Retry-After).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Download a shared prescription as a PDF",
+        "tags": [
+          "public"
+        ],
+        "security": []
       }
     },
     "/api/v1/patients/{patientId}/clinical-summary": {
@@ -11055,6 +11600,11 @@
           },
           "footer": {
             "$ref": "#/components/schemas/PrintFooterResponse"
+          },
+          "verificationUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "The issued prescription's active share link, to print as a \"scan to verify\" QR; null without one, and on a draft or specimen."
           }
         },
         "required": [
@@ -11067,7 +11617,8 @@
           "patient",
           "items",
           "notes",
-          "footer"
+          "footer",
+          "verificationUrl"
         ]
       },
       "PrescriptionPrintDocumentEnvelope": {
@@ -11075,6 +11626,117 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/PrescriptionPrintDocumentResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "EmailPrescriptionDto": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 254,
+            "description": "Where to send it. Defaults to the patient's email; another address (a parent or carer) is allowed and recorded."
+          },
+          "message": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "A short note shown above the standard text."
+          }
+        }
+      },
+      "PrescriptionEmailQueuedResponse": {
+        "type": "object",
+        "properties": {
+          "queuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "description": "The address it was queued for."
+          }
+        },
+        "required": [
+          "queuedAt",
+          "to"
+        ]
+      },
+      "PrescriptionEmailQueuedEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PrescriptionEmailQueuedResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "PrescriptionShareLinkResponse": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Opens the prescription without signing in, until it expires or is revoked. Share it as text; never log it."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "createdAt",
+          "expiresAt"
+        ]
+      },
+      "PrescriptionShareLinkEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PrescriptionShareLinkResponse"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "OptionalPrescriptionShareLinkEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrescriptionShareLinkResponse"
+              }
+            ],
+            "description": "`null` when the prescription has no active link."
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "RevokedPrescriptionShareLinkEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ],
+            "description": "Always `null`: the link no longer opens."
           }
         },
         "required": [
@@ -11265,6 +11927,40 @@
         "required": [
           "data",
           "meta"
+        ]
+      },
+      "SharedPrescriptionResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "prescription": {
+            "$ref": "#/components/schemas/PrescriptionPrintDocumentResponse"
+          }
+        },
+        "required": [
+          "status",
+          "expiresAt",
+          "prescription"
+        ]
+      },
+      "SharedPrescriptionEnvelope": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SharedPrescriptionResponse"
+          }
+        },
+        "required": [
+          "data"
         ]
       },
       "RecordedByResponse": {
@@ -12983,6 +13679,8 @@
           "NOT_PROFILE_OWNER",
           "SIGNATURE_MISSING",
           "PRESCRIBER_DETAILS_MISSING",
+          "PRESCRIPTION_NOT_ISSUED",
+          "PATIENT_EMAIL_MISSING",
           "CONFLICT",
           "METHOD_NOT_ALLOWED",
           "RATE_LIMITED"

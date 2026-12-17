@@ -1,9 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { html, type Mailable } from '@nestjs/mail';
-import { authConfig } from '../../../config/configuration.js';
+import { authConfig, mailConfig } from '../../../config/configuration.js';
 import type { MailPayloads } from '../mail-queue.service.js';
 import { layout, linkButton, oneLine } from './layout.js';
+
+/** The sender when `MAIL_FROM` is not set (development and tests). */
+export const DEFAULT_MAIL_FROM = 'DocTayo <no-reply@doctayo.local>';
 
 /** Links point at the FRONTEND; the token is in the fragment, which browsers never send to a server. */
 abstract class LinkingMail {
@@ -165,6 +168,66 @@ export class InvitationMail
             ${roleName}. This invitation expires in 7 days.
           </p>
           ${linkButton(this.link('/accept-invitation', token), 'Accept the invitation')}`,
+      ),
+    };
+  }
+}
+
+/** What the prescription email shows: never a medicine (lock-screen previews). */
+export interface PrescriptionMailContent {
+  clinicName: string;
+  prescriberName: string;
+  /** Already written out, e.g. `December 7, 2026`. */
+  issuedOn: string;
+  prescriptionNumber: string;
+  /** The clinic's email as issued; replies go there when there is one. */
+  clinicContactEmail: string | null;
+  personalMessage: string | null;
+}
+
+/**
+ * An issued prescription for the patient (plans/04-prescription-sharing §6.2),
+ * with the PDF attached by the sender. Sent from the platform's address, which
+ * the mail server is allowed to send for, with the clinic's name shown.
+ */
+@Injectable()
+export class PrescriptionMail implements Mailable<PrescriptionMailContent> {
+  private readonly platformAddress: string;
+
+  constructor(@Inject(mailConfig.KEY) mail: ConfigType<typeof mailConfig>) {
+    const configuredFrom = mail.from ?? DEFAULT_MAIL_FROM;
+    this.platformAddress =
+      /<([^>]+)>\s*$/.exec(configuredFrom)?.[1] ?? configuredFrom.trim();
+  }
+
+  render({
+    clinicName,
+    prescriberName,
+    issuedOn,
+    prescriptionNumber,
+    clinicContactEmail,
+    personalMessage,
+  }: PrescriptionMailContent) {
+    return {
+      subject: oneLine(
+        `Your prescription from ${clinicName} (${prescriptionNumber})`,
+      ),
+      from: { name: oneLine(clinicName), address: this.platformAddress },
+      ...(clinicContactEmail ? { replyTo: clinicContactEmail } : {}),
+      html: layout(
+        'Your prescription',
+        html`${personalMessage ? html`<p>${personalMessage}</p>` : ''}
+          <p>
+            Attached is your prescription ${prescriptionNumber} from
+            ${prescriberName} at ${clinicName}, issued on ${issuedOn}.
+          </p>
+          <p>
+            Open the attached PDF to read it, print it, or show it at the
+            pharmacy.
+          </p>`,
+        clinicContactEmail
+          ? `Questions about this prescription? Reply to this email to reach ${clinicName}.`
+          : `Questions about this prescription? Contact ${clinicName}.`,
       ),
     };
   }

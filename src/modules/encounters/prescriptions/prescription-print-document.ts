@@ -76,6 +76,11 @@ export interface PrescriptionPrintDocument {
     signature: PrescriptionPrintSignature | null;
     signatureLine: SignatureLine;
   };
+  /**
+   * The address of the issued prescription's active share link, for the
+   * "scan to verify" QR (5.5d-3); `null` without one, and on a draft or specimen.
+   */
+  verificationUrl: string | null;
 }
 
 /**
@@ -92,6 +97,7 @@ export function buildPrescriptionPrintDocument({
   items,
   notes,
   signature,
+  verificationUrl = null,
 }: {
   kind: PrescriptionPrintKind;
   details: PrescriptionDetailsColumns;
@@ -102,6 +108,8 @@ export function buildPrescriptionPrintDocument({
   notes: string | null;
   /** The signature the prescription was issued with; ignored unless `issued`. */
   signature: PrescriptionPrintSignature | null;
+  /** The active share link's URL; ignored unless `issued`. */
+  verificationUrl?: string | null;
 }): PrescriptionPrintDocument {
   const printedSignature = kind === 'issued' ? signature : null;
   let signatureLine: SignatureLine = 'none';
@@ -140,5 +148,6 @@ export function buildPrescriptionPrintDocument({
       signature: printedSignature,
       signatureLine,
     },
+    verificationUrl: kind === 'issued' ? verificationUrl : null,
   };
 }

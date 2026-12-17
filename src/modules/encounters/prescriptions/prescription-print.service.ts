@@ -9,8 +9,10 @@ import type {
 import { TenantPrismaService } from '../../../prisma/tenant-prisma.service.js';
 import { AuditService } from '../../audit/audit.service.js';
 import { PrescriberDetailsService } from '../../practitioners/prescriber/prescriber-details.service.js';
+import { PrescriptionShareLinkService } from './sharing/prescription-share-link.service.js';
 import {
   buildPrescriptionPrintDocument,
+  type PrescriptionPrintDocument,
   type PrescriptionPrintItem,
 } from './prescription-print-document.js';
 import {
@@ -108,9 +110,28 @@ export class PrescriptionPrintService {
     private readonly audit: AuditService,
     private readonly clock: Clock,
     private readonly prescriberDetails: PrescriberDetailsService,
+    private readonly shareLinks: PrescriptionShareLinkService,
   ) {}
 
+  /** The print document, logged as a read of the medical record. */
   async getPrescriptionPrintDocument(encounterId: string) {
+    const printDocument =
+      await this.buildPrescriptionPrintDocument(encounterId);
+    await this.audit.recordAuditEntry(this.db, {
+      action: 'encounter.prescription_printed',
+      entityType: 'encounter',
+      entityId: encounterId,
+    });
+    return printDocument;
+  }
+
+  /**
+   * The print document without logging the read: for a caller that logs its
+   * own action (the PDF, plans/04-prescription-sharing §6.1).
+   */
+  async buildPrescriptionPrintDocument(
+    encounterId: string,
+  ): Promise<PrescriptionPrintDocument> {
     const encounter = await this.db.encounter.findUnique({
       where: { id: encounterId },
       select: {
@@ -144,6 +165,9 @@ export class PrescriptionPrintService {
               prescription.signatureId,
             )
           : null,
+        verificationUrl: await this.shareLinks.findActiveShareLinkUrl(
+          prescription.id,
+        ),
       });
     } else {
       const now = this.clock.now();
@@ -170,11 +194,6 @@ export class PrescriptionPrintService {
         signature: null,
       });
     }
-    await this.audit.recordAuditEntry(this.db, {
-      action: 'encounter.prescription_printed',
-      entityType: 'encounter',
-      entityId: encounterId,
-    });
     return printDocument;
   }
 

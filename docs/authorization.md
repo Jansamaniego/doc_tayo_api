@@ -8,7 +8,7 @@ Every route is exactly one of (enforced by `test/route-registry.e2e-spec.ts`):
 
 | Category                 | Decorator                         | Guards applied                                                                                                                                        |
 | ------------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Public                   | `@Public()`                       | none (health, docs, login, refresh, password recovery, account setup, invitation acceptance); the list is pinned by `test/route-registry.e2e-spec.ts` |
+| Public                   | `@Public()`                       | none (health, docs, login, refresh, password recovery, account setup, invitation acceptance, a prescription opened from its share link: `GET /public/prescriptions/:token` and `…/pdf`, where the token is the credential, ADR-0022); the list is pinned by `test/route-registry.e2e-spec.ts` |
 | Authenticated, no tenant | `@TenantNotRequired()`            | `AuthGuard` (`/me*`, `/auth/switch-tenant`, `/auth/logout`)                                                                                           |
 | Platform admin           | `@PlatformAdmin()`                | `AuthGuard`, `PlatformAdminGuard` (`/admin/*` only; `users.platform_role = platform_admin`, read with the session on every request)                   |
 | Tenant-scoped (default)  | `@RequirePermissions('a.b', ...)` | `AuthGuard`, `TenantGuard`, `PermissionsGuard`                                                                                                        |
